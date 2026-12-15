@@ -1,4 +1,6 @@
-const {chromium} = require('playwright');
+const playwright = require('playwright');
+const engine = process.env.AUDIT_BROWSER || 'chromium';
+if (!['chromium','firefox','webkit'].includes(engine)) throw new Error('Navegador inválido: '+engine);
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
@@ -11,13 +13,13 @@ const rank = f => priority.test(f)?0:1;
 const routes = files.sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b));
 const profiles = [
   {name:'desktop',viewport:{width:1440,height:900},deviceScaleFactor:1},
-  {name:'mobile',viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true}
+  {name:'mobile',viewport:{width:390,height:844},deviceScaleFactor:1,...(engine==='firefox'?{}:{isMobile:true}),hasTouch:true}
 ];
 const report=[];
 const slug=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,100)||'sem-nome';
 const modesSelector='.mode-tab[data-mode-tab], .mode-activate-btn, .bond-mode-btn[data-mode]';
 fs.mkdirSync(out,{recursive:true});
-function save(){fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),routes,profiles:profiles.map(p=>p.name),captures:report},null,2));}
+function save(){fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({browser:engine,commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),routes,profiles:profiles.map(p=>p.name),captures:report},null,2));}
 async function ready(page,route){
   const res=await page.goto(new URL(route,base).href,{waitUntil:'load',timeout:30000});
   await page.evaluate(()=>Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,2500))])).catch(()=>{});
@@ -68,12 +70,12 @@ async function controls(page){
   return false;
 }
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await playwright[engine].launch({headless:true});
  try{
   for(const profile of profiles){
    const {name,...options}=profile;
    for(const route of routes){
-    const context=await browser.newContext({...options,serviceWorkers:'block'});
+    const context=await browser.newContext({...options,...(engine==='chromium'?{serviceWorkers:'block'}:{})});
     const page=await context.newPage();
     const logs=[];
     page.on('pageerror',e=>logs.push({type:'pageerror',message:String(e)}));
@@ -81,7 +83,7 @@ async function controls(page){
     page.on('requestfailed',r=>logs.push({type:'requestfailed',url:r.url(),message:r.failure()?.errorText}));
     page.on('response',r=>{if(r.status()>=400)logs.push({type:'http',url:r.url(),status:r.status()});});
     const dir=path.join(out,priority.test(route)?'prioridade':'regressao',route.replace(/\.html$/,''),name);
-    const info=()=>({route,profile:name,priority:priority.test(route),logs:[...logs]});
+    const info=()=>({browser:engine,route,profile:name,priority:priority.test(route),logs:[...logs]});
     try{
       const status=await ready(page,route);
       await snapshot(page,dir,'00-inicial',{...info(),status});
@@ -105,5 +107,8 @@ async function controls(page){
    }
   }
  }finally{await browser.close();save();}
- console.log('Rotas: '+routes.length+'; registros: '+report.length);
+ const failures=report.filter(r=>r.error||r.navigationError||r.activationError||r.status>=400);
+ const runtimeErrors=report.filter(r=>r.logs?.some(l=>l.type==='pageerror'));
+ console.log('Engine: '+engine+'; rotas: '+routes.length+'; registros: '+report.length+'; falhas de captura/ativação: '+failures.length+'; registros com exceções JS: '+runtimeErrors.length);
+ if(failures.length||runtimeErrors.length)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
