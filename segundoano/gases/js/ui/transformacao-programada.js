@@ -53,7 +53,7 @@ SIGAS.ProgrammedTransform=class ProgrammedTransform {
   }
   if(!this.isOpen()){
    // Atalhos móveis continuam imediatos; substituir uma trajetória pendente.
-   this.cancel(false);return false;
+   if(this.state){this.cancel(false);this.sync(k,v)}return false;
   }
   const current=this.read(k);
   if(Math.abs(current-v)<1e-9){this.cancel(false);return true}
