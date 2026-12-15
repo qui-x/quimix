@@ -364,7 +364,7 @@
       var a=Object.keys(e.attrs).map(function(k){return ' '+k+'="'+esc(e.attrs[k])+'"';}).join('');
       return '<'+e.tag+a+'>'+(e.txt==null?'':esc(e.txt))+'</'+e.tag+'>';
     }).join('');
-    return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:100%;height:auto;max-width:'+num(Math.max(260,w*1.35))+'px;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:auto;height:auto;max-width:100%;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
   };
   function figura(c,legenda,esc){
     try{
@@ -390,7 +390,7 @@
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
         DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,(k>=0?1:-1)*Math.max(18,Math.abs(k)*L),1,P.fundo);ctx.restore();
       });
-      return '<figure class="siro-rel-fig" style="margin:.65em 0;break-inside:avoid"><div style="background:#fff;border:1px solid #c4cbd0;border-radius:6px;padding:.35em">'+ctx.svg(legenda,esc)+'</div><figcaption>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig"><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
@@ -406,23 +406,64 @@
     if(modo==='completo')h+='<label><input type="checkbox" data-siro-recusas="'+esc(rel.id)+'"'+(incluirRecusas(rel.id)?' checked':'')+'> Incluir tentativas e resultados adicionais na impressão (inclui recusas)</label>';
     return h;
   }
+  // Duas cenas podem representar o mesmo intermediário, mesmo se o aluno
+  // reposicionou um íon. Nunca substituímos as setas da escolha pelo gabarito.
+  function chaveEstado(c){
+    if(!c||!c.S||!c.S.at||!c.S.lig)return null;
+    var a=Object.keys(c.S.at).sort().map(function(k){
+      var v=c.S.at[k];return [k,v.el,v.nb,v.hImp,v.mol];
+    });
+    var l=Object.keys(c.S.lig).sort().filter(function(k){return c.S.lig[k]!==0;}).map(function(k){return [k,c.S.lig[k]];});
+    return JSON.stringify([a,l]);
+  }
+  function mesmoEstado(a,b){var x=chaveEstado(a);return x!==null&&x===chaveEstado(b);}
+  // Cada quadro contém uma estrutura real. O intermediário da etapa anterior
+  // pode ser o reagente do quadro seguinte; não desenhá-lo duas vezes.
+  // Em retornos/descontinuidades, mostrar os dois estados e separar os trechos.
+  function quadros(t){
+    var q=[],passos=t.passos;
+    if(!passos.length){if(t.inicial)q.push({tipo:'inicio',cena:t.inicial});return q;}
+    if(t.inicial&&!mesmoEstado(t.inicial,passos[0].escolha))q.push({tipo:'inicio',cena:t.inicial});
+    passos.forEach(function(p,i){
+      var desfeito=t.vigentes.indexOf(p)<0,seguinte=passos[i+1];
+      var continua=!!(seguinte&&!desfeito&&t.vigentes.indexOf(seguinte)>=0&&mesmoEstado(p.depois,seguinte.escolha));
+      q.push({tipo:'etapa',cena:p.escolha,p:p,n:i+1,desfeito:desfeito,liga:true,continua:continua});
+      if(!continua)q.push({tipo:'resultado',cena:p.depois,n:i+1,desfeito:desfeito,final:!desfeito&&i===passos.length-1&&!!t.resultado});
+    });
+    return q;
+  }
+  function quadroHtml(q,esc,cb){
+    var h='<div class="siro-rel-quadro'+(q.desfeito?' siro-rel-desfeito':'')+'" data-siro-quadro="'+q.tipo+'">';
+    if(q.tipo==='inicio')return h+'<h5>Reagentes iniciais</h5>'+figura(q.cena,'Estrutura inicial dos reagentes',esc)+'</div>';
+    if(q.tipo==='resultado')return h+'<h5>'+(q.final?'Produto final':'Resultado da etapa '+esc(q.n))+(q.desfeito?' (desfeito)':'')+'</h5>'+figura(q.cena,'Estrutura resultante',esc)+'</div>';
+    var p=q.p;
+    h+='<h5>Etapa '+esc(q.n)+(q.desfeito?' — desfeita posteriormente':'')+'</h5>';
+    h+=figura(q.cena,'Setas do estudante',esc);
+    if(p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))
+      h+=figura(p.motor,'Motor: setas complementares tracejadas',esc);
+    if(p.resumo)h+='<p class="siro-rel-transformacao">'+itens(p.resumo,esc)+'</p>';
+    if(cb&&Number.isFinite(p.dH))h+='<p><strong>ΔH:</strong> '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
+    h+='<span class="siro-rel-destino">'+(q.continua?'Intermediário no quadro seguinte':'Estrutura resultante no quadro seguinte')+'</span>';
+    return h+'</div>';
+  }
+  function sequencia(t,esc,cb){
+    var q=quadros(t),h='<div class="siro-rel-sequencia">';
+    for(var i=0;i<q.length;i+=2){
+      var a=q[i],b=q[i+1];
+      h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+'">'+quadroHtml(a,esc,cb);
+      if(b)h+='<div class="siro-rel-conector" aria-hidden="true">'+(a.liga?'→':'')+'</div>'+quadroHtml(b,esc,cb);
+      h+='</div>';
+      if(b&&b.liga&&i+2<q.length)h+='<div class="siro-rel-continua" aria-hidden="true">↳ Continuação na linha seguinte</div>';
+    }
+    return h+'</div>';
+  }
   function detalhe(t,m,esc,opcional){
     var r=t.resultado,cb=m[0]==='cb',modelo=typeof t.modelo==='string'&&Object.prototype.hasOwnProperty.call(MODELOS,t.modelo)?MODELOS[t.modelo]:t.modelo;
     var h='<article style="border-top:1px solid currentColor;padding-top:.6em;margin:.8em 0"><h4>Experimento '+esc(t.n)+' — '+esc(t.reacao)+'</h4>';
     if(modelo)h+='<p><strong>Modalidade:</strong> '+esc(modelo)+'</p>';
     h+='<p><strong>Condições:</strong> '+condTxt(t.condicoes,esc)+(cb?' · '+(t.faisca?'faísca registrada':'sem faísca registrada'):'')+'</p>';
-    h+=figura(t.inicial,t.passoInicial>0?'Estrutura ao iniciar este registro (passo '+t.passoInicial+')':'Estrutura inicial dos reagentes',esc);
-    if(t.passos.length)h+='<h4>Sequência experimental</h4>';
-    t.passos.forEach(function(p,i){
-      var desfeito=t.vigentes.indexOf(p)<0;
-      h+='<div style="margin:.8em 0;border-top:1px solid #aaa;padding-top:.5em"><p><strong>Etapa '+esc(i+1)+'</strong>'+(desfeito?' — desfeita posteriormente':'')+'</p>';
-      h+=figura(p.escolha,'Setas efetivamente escolhidas pelo estudante',esc);
-      if(p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))h+=figura(p.motor,'Setas aplicadas pelo motor — tracejadas: complementação automática',esc);
-      h+=figura(p.depois,'Estrutura resultante desta etapa',esc);
-      if(p.resumo)h+='<p><strong>Transformação:</strong> '+itens(p.resumo,esc)+'</p>';
-      if(cb&&Number.isFinite(p.dH))h+='<p><strong>ΔH da etapa:</strong> '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
-      h+='</div>';
-    });
+    if(t.passos.length)h+='<h4>Sequência experimental</h4><p class="siro-rel-legenda">Leia da esquerda para a direita, seguindo para a linha seguinte. As setas verdes são as escolhas do estudante; as tracejadas, quando presentes, indicam complementação do motor.</p>';
+    h+=sequencia(t,esc,cb);
     if(t.pendente&&Array.isArray(t.pendente.setas)&&t.pendente.setas.length&&!t.pendenteRecusada)h+=figura(t.pendente,'Última seleção de setas ainda não aplicada',esc);
     if(r){
       h+='<h4>Resultado observado</h4><p><strong>'+esc(r.produto||'—')+'</strong>'+ (r.formula?' · '+esc(r.formula):'')+(r.classificacao?' · '+esc(r.classificacao):'')+'</p>';
@@ -472,5 +513,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar, quadros:quadros };
 }());
