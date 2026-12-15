@@ -1749,7 +1749,7 @@ body.high-contrast .cb-barra-trilho > span, [data-contrast="true"] .cb-barra-tri
   #qrel-print .siro-rel-conector { font-size:15pt; }
   #qrel-print .siro-rel-continua { break-after:avoid; }
   /* Linhas discretas, com medidas absolutas para evitar faixas escuras no PDF. */
-  #qrel-print .qrel-linhas {
+  body.qrel-imprimindo #qrel-print .qrel-linhas {
     height:32mm !important;
     background-image:repeating-linear-gradient(to bottom,#fff 0mm,#fff 6.2mm,#aaa 6.2mm,#aaa 6.4mm) !important;
     background-size:100% 6.4mm !important; opacity:1 !important;
