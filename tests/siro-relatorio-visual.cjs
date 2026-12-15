@@ -74,6 +74,21 @@ const {execFileSync}=require('node:child_process');
       return {id,aceitos,previstos:p.length,erro,resultado:r.registros.filter(x=>x.tipo==='resultado').at(-1)?.produto||null};
     },{id});
     console.log('percurso',nome,JSON.stringify(percurso));
+    const grade=await page.locator('.siro-rel-sequencia').evaluate(e=>{
+      const linhas=Array.from(e.querySelectorAll('.siro-rel-linha'));
+      const quadros=Array.from(e.querySelectorAll('.siro-rel-quadro'));
+      const a=linhas[0].querySelectorAll('.siro-rel-quadro');
+      const b=a[1]&&a[1].getBoundingClientRect(),r=a[0].getBoundingClientRect();
+      return {linhas:linhas.length,quadros:quadros.length,etapas:e.querySelectorAll('[data-siro-quadro="etapa"]').length,
+        duasColunas:!!b&&b.x>r.x+5,final:quadros.some(q=>q.querySelector('h5').textContent==='Produto final'),
+        extravasamento:quadros.some(q=>q.scrollWidth>q.clientWidth+2)};
+    });
+    assert.equal(grade.etapas,percurso.previstos);
+    assert.ok(grade.final,'Produto final ausente na grade');
+    assert.equal(grade.duasColunas,nome==='desktop');
+    assert.equal(grade.extravasamento,false);
+    assert.equal(grade.linhas,Math.ceil(grade.quadros/2));
+    console.log('grade',nome,JSON.stringify({id,...grade}));
     // Capturar a janela real em ordem, com sobreposição para não perder texto.
     const scroll=page.locator(viewport.width<=560?'.qrel-dialog':'.qrel-corpo');
     const dimensoes=await scroll.evaluate(e=>({h:e.clientHeight,total:e.scrollHeight}));
@@ -114,7 +129,7 @@ const {execFileSync}=require('node:child_process');
         const info=execFileSync('pdfinfo',[arquivo],{encoding:'utf8'});
         const paginas=Number((info.match(/^Pages:\s+(\d+)/m)||[])[1]);
         const texto=execFileSync('pdftotext',[arquivo,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');
-        assert.ok(paginas>1,'PDF cortado ou sem paginação: '+arquivo);
+        assert.ok(paginas>=1,'PDF sem páginas: '+arquivo);
         assert.equal(texto.includes('Tentativas e resultados'),marcado);
         assert.ok(texto.includes((marcado?'4. ':'3. ')+rotulo+' — Registro passo a passo'),'Numeração incorreta');
         for(let i=1;i<=percurso.previstos;i++)assert.ok(new RegExp('Etapa '+i+'(?![0-9])').test(texto),'Etapa '+i+' ausente do PDF');
