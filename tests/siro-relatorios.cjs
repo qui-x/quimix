@@ -172,3 +172,22 @@ test('SIRO: seção opcional não deixa lacuna na numeração impressa',()=>{
     assert.match(com,/Produto final/);
   }
 });
+
+test('SIRO: sequência reutiliza intermediário químico e não inventa continuidade',()=>{
+  const {RelatorioSIRO}=carregar();
+  const cena=(n,x=0)=>({S:{at:{a1:{el:'C',nb:n,hImp:2,mol:0}},lig:{}},pos:{a1:{x,y:0}},setas:[]});
+  const A=cena(0),B=cena(1),Bmov=cena(1,2),C=cena(2);
+  const p1={escolha:A,depois:B},p2={escolha:Bmov,depois:C};
+  const t={inicial:A,passos:[p1,p2],vigentes:[p1,p2],resultado:{}};
+  const q=RelatorioSIRO.quadros(t);
+  assert.equal(q.length,3);
+  assert.equal(q[0].continua,true);
+  assert.equal(q[1].cena,Bmov);
+  assert.equal(q[2].cena,C);
+  assert.equal(q[2].final,true);
+  t.vigentes=[p2];
+  const separado=RelatorioSIRO.quadros(t);
+  assert.equal(separado.length,4);
+  assert.equal(separado[0].continua,false);
+  assert.equal(separado[0].desfeito,true);
+});
