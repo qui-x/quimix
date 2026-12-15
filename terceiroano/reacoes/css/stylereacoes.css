@@ -1756,3 +1756,45 @@ body.high-contrast .cb-barra-trilho > span, [data-contrast="true"] .cb-barra-tri
     break-inside:avoid;
   }
 }
+
+/* SIRO — esquema contínuo, inspirado na notação convencional de reações.
+   Fundo único, sem cartões; setas retas vetoriais entre estados reais. */
+.siro-rel-experimento { margin:.5em 0; padding:0; border:0; }
+.siro-rel-sequencia { background:#fff; color:#142130; padding:.5rem; }
+.siro-rel-linha { grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr); align-items:center; gap:.35rem; }
+.siro-rel-linha-inversa { direction:rtl; }
+.siro-rel-linha-inversa > * { direction:ltr; }
+.siro-rel-quadro { border:0; border-radius:0; padding:.2rem; background:transparent; }
+.siro-rel-quadro h5 { text-align:center; font-weight:600; margin:0 0 .15em; }
+.siro-rel-desfeito h5 { font-style:italic; }
+.siro-rel-molecula { border-radius:0; padding:0; }
+.siro-rel-legenda-redundante { display:none; }
+.siro-rel-energia { text-align:center; font-size:.78rem; }
+.siro-rel-conector { display:flex; justify-content:center; align-items:center; }
+.siro-rel-seta-reacao { display:block; width:100%; max-width:64px; height:auto; color:inherit; }
+.siro-rel-linha-inversa .siro-rel-conector .siro-rel-seta-reacao { transform:rotate(180deg); }
+.siro-rel-continua { display:grid; grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr); height:32px; margin:0; align-items:center; justify-items:center; }
+.siro-rel-continua .siro-rel-seta-reacao { grid-column:3; width:32px; transform:rotate(90deg); }
+.siro-rel-continua-esquerda .siro-rel-seta-reacao { grid-column:1; }
+.siro-rel-notas { margin:.6em 0; font-size:.8em; }
+.siro-rel-notas h5 { margin:.3em 0; font-size:1em; }
+.siro-rel-notas ol { list-style:none; padding:0; margin:0; }
+.siro-rel-notas li { margin:.2em 0; break-inside:avoid; }
+@media screen and (max-width:640px) {
+  .siro-rel-linha,.siro-rel-linha-inversa { grid-template-columns:minmax(0,1fr); direction:ltr; }
+  .siro-rel-conector { height:32px; }
+  .siro-rel-conector:not(:empty)::after { content:none; }
+  .siro-rel-conector .siro-rel-seta-reacao,.siro-rel-linha-inversa .siro-rel-conector .siro-rel-seta-reacao { width:32px; transform:rotate(90deg); }
+  .siro-rel-continua { display:flex; justify-content:center; }
+}
+@media print {
+  #qrel-print .siro-rel-sequencia { padding:0; }
+  #qrel-print .siro-rel-linha { grid-template-columns:minmax(0,1fr) 12mm minmax(0,1fr); gap:1mm; margin:1.2mm 0; }
+  #qrel-print .siro-rel-quadro { border:0 !important; padding:0; }
+  #qrel-print .siro-rel-quadro h5 { font-size:9pt; margin:0; }
+  #qrel-print .siro-rel-molecula { padding:0; }
+  #qrel-print .siro-rel-continua { grid-template-columns:minmax(0,1fr) 12mm minmax(0,1fr); height:7mm; }
+  #qrel-print .siro-rel-continua .siro-rel-seta-reacao { width:7mm; }
+  #qrel-print .siro-rel-notas { font-size:8.5pt; line-height:1.3; }
+  #qrel-print .siro-rel-legenda { font-size:8pt; }
+}
