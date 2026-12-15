@@ -56,7 +56,49 @@ const assert=require('node:assert/strict');
     await h.scrollIntoViewIfNeeded();await page.screenshot({path:'siro-capturas/'+nome+'-'+rotulo+'.png'});
     const figs=page.locator('.siro-rel-fig');
     for(let i=0;i<await figs.count();i++)await figs.nth(i).screenshot({path:'siro-capturas/'+nome+'-'+id+'-fig-'+(i+1)+'.png'});
-    await page.locator('.qrel-dialog').evaluate(e=>e.close());
+    // Completar o percurso de referência no motor real, sem simular que
+    // as escolhas de teste foram feitas manualmente por um estudante.
+    const percurso=await page.evaluate(({id})=>{
+      QRel.fechar();
+      const m=window.__siroTeste.mods[id],p=m.mod.passos;
+      let aceitos=1,erro=null;
+      for(let i=1;i<p.length;i++){
+        m.setas=JSON.parse(JSON.stringify(p[i].setas)).map((s,j)=>Object.assign(s,{k:j%2===0?.35:-.35}));
+        if(!m.aplicar()){erro=m.msg||'Passo não aplicado';break;}
+        if(m.anim)m.acao(m.cfg.pref+'-pular');
+        aceitos++;
+      }
+      const r=QRel.ativo('SIRO',null,false);
+      QRel.abrir('SIRO');
+      return {id,aceitos,previstos:p.length,erro,resultado:r.registros.filter(x=>x.tipo==='resultado').at(-1)?.produto||null};
+    },{id});
+    console.log('percurso',nome,JSON.stringify(percurso));
+    // Capturar a janela real em ordem, com sobreposição para não perder texto.
+    const scroll=page.locator(viewport.width<=560?'.qrel-dialog':'.qrel-corpo');
+    const dimensoes=await scroll.evaluate(e=>({h:e.clientHeight,total:e.scrollHeight}));
+    for(let y=0,i=1;y<dimensoes.total;y+=Math.max(100,dimensoes.h-110),i++){
+      await scroll.evaluate((e,y)=>{e.scrollTop=y;},y);
+      await page.screenshot({path:'siro-capturas/'+nome+'-'+id+'-relatorio-'+String(i).padStart(2,'0')+'.png'});
+      if(y+dimensoes.h>=dimensoes.total)break;
+    }
+    // Uma captura contínua do documento original (só expande o viewport de teste).
+    const dialog=page.locator('.qrel-dialog');
+    const altura=await dialog.evaluate(e=>{const c=e.querySelector('.qrel-corpo');return e.scrollHeight+(c?Math.max(0,c.scrollHeight-c.clientHeight):0)+80;});
+    await page.setViewportSize({width:viewport.width,height:Math.max(viewport.height,altura)});
+    await dialog.evaluate(e=>{e.style.setProperty('max-height','none','important');e.style.setProperty('height','auto','important');e.style.setProperty('position','absolute','important');e.style.setProperty('top','0','important');e.style.setProperty('bottom','auto','important');e.scrollTop=0;const c=e.querySelector('.qrel-corpo');if(c){c.style.overflow='visible';c.style.maxHeight='none';c.scrollTop=0;}});
+    await dialog.screenshot({path:'siro-capturas/'+nome+'-'+id+'-documento-integral.png'});
+    await dialog.evaluate(e=>{e.removeAttribute('style');const c=e.querySelector('.qrel-corpo');if(c)c.removeAttribute('style');});
+    await page.setViewportSize(viewport);
+    await page.evaluate(()=>QRel.fechar());
+    if(nome==='desktop'){
+      // PDF gerado pelo mesmo DOM e CSS de impressão do programa.
+      await page.evaluate(()=>{window.print=()=>{};const r=QRel.ativo('SIRO',null,false);QRel.imprimir(r.id,'impressao');});
+      await page.waitForSelector('#qrel-print',{state:'attached'});
+      await page.emulateMedia({media:'print'});
+      await page.pdf({path:'siro-capturas/'+id+'-relatorio.pdf',format:'A4',printBackground:true,preferCSSPageSize:true});
+      await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+      await page.emulateMedia({media:'screen'});
+    }
    }
    await page.close();
   }
