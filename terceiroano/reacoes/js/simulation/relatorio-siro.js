@@ -403,7 +403,7 @@
     if(!tents.length)return '<p class="qrel-vazio">Nenhuma tentativa registrada. Use um módulo para iniciar.</p>';
     var fim=tents.filter(function(t){return t.resultado;});
     var h=tents.length===1?'<p>Experimento: <strong>'+esc(tents[0].reacao)+'</strong> · '+(fim.length?'resultado registrado':'em andamento')+'.</p>':'<p>Relatório anterior: '+tents.length+' experimentos registrados. Novos relatórios contêm somente um experimento.</p>';
-    if(modo==='completo')h+='<label><input type="checkbox" data-siro-recusas="'+esc(rel.id)+'"'+(incluirRecusas(rel.id)?' checked':'')+'> Incluir tentativas recusadas no relatório e na impressão</label>';
+    if(modo==='completo')h+='<label><input type="checkbox" data-siro-recusas="'+esc(rel.id)+'"'+(incluirRecusas(rel.id)?' checked':'')+'> Incluir tentativas e resultados adicionais na impressão (inclui recusas)</label>';
     return h;
   }
   function detalhe(t,m,esc,opcional){
@@ -443,7 +443,10 @@
   }
   function secoes(rel,ctx){
     var t=agrupar(rel.registros),esc=ctx.esc,op=incluirRecusas(rel.id);
-    var out=[{titulo:'Tentativas e resultados',html:resumo(t,esc,rel,ctx.modo)}];
+    // Na tela fica disponível a opção de inclusão. No papel, omitir a seção
+    // inteira quando desmarcada, para o núcleo numerar apenas as seções reais.
+    var out=[];
+    if(ctx.modo==='completo'||op)out.push({titulo:'Tentativas e resultados',html:resumo(t,esc,rel,ctx.modo)});
     MODULOS.forEach(function(m){var ts=t.filter(function(x){return x.moduloId===m[0]||(!x.moduloId&&x.modulo===m[1]);});if(ts.length)out.push({titulo:m[1]+' — Registro passo a passo',html:ts.map(function(x){return detalhe(x,m,esc,op);}).join('')});});
     var outros=t.filter(function(x){return !MODULOS.some(function(m){return x.moduloId===m[0]||(!x.moduloId&&x.modulo===m[1]);});});
     if(outros.length)out.push({titulo:'Registro passo a passo — outros',html:outros.map(function(x){return detalhe(x,['','Outros','O que mudou na estrutura?'],esc,op);}).join('')});
