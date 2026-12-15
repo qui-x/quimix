@@ -331,3 +331,17 @@ test('SIRO: meia-volta orgânica inverte ambos os eixos e preserva distâncias e
   assert.equal(area(pos),area(r));
   assert.equal(JSON.stringify(DM.girarOrganico180(S,r)),JSON.stringify(pos));
 });
+
+test('SIRO: rota v2 mantém extremos e lado do gesto, com controles independentes e par escolhido',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo,q={x0:100,y0:10,x1:0,y1:0};
+  const obst=[{x:70,y:30,rx:12,ry:10,peso:6},{x:25,y:20,rx:10,ry:12,peso:5}];
+  const r=DM.refinarRotaSeta(q,-30,obst,{saida:{x:-1,y:0},chegada:{x:-1,y:0}});
+  assert.ok(r.curva<0);assert.ok(r.custo<=r.antes+1e-7);assert.equal(r.forma.length,4);
+  assert.deepEqual(r.pontos[0],{x:100,y:10});assert.deepEqual(r.pontos[40],{x:0,y:0});
+  assert.deepEqual(DM.pontoNaSeta(100,10,0,0,r.curva,.5,r.forma),r.pontos[20]);
+  const enc={atomos:[{at:'o',x:100,y:0},{at:'c',x:0,y:0}],pares:[{at:'o',x:110,y:0},{at:'o',x:90,y:0}]};
+  const s={n:2,de:{at:'o'},para:{at:'c'}};
+  assert.equal(DM.encaixesDaSeta(s,enc,true).pares[0].x,90);
+  assert.equal(DM.encaixesDaSeta({...s,parEscolhido:0},enc,true).pares[0].x,110);
+  assert.equal(enc.pares.length,2);
+});

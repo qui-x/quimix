@@ -362,16 +362,16 @@ const {execFileSync}=require('node:child_process');
          etapa++;
          m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2?.35:-.35}));
          const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
-         const ctx=canvas.getContext('2d'),P=Q3.Desenho.paleta(),original=DM.seta,curvas=[];
+         const ctx=canvas.getContext('2d'),P=Q3.Desenho.paleta(),original=DM.seta,curvas=[],formas=[];
          // Captura do próprio renderizador da bancada, com a seta já consolidada.
          ctx.fillStyle=P.fundo;ctx.fillRect(0,0,W,H);
          m.setas.forEach(s=>s.nasce=performance.now()-1000);
-         DM.seta=function(...args){curvas.push(args[7]);return original.apply(this,args);};
+         DM.seta=function(...args){curvas.push(args[7]);formas.push(args[10]);return original.apply(this,args);};
          try{m.desenhar(ctx,W,H);}finally{DM.seta=original;}
          bancadas.push({etapa,png:canvas.toDataURL('image/png').split(',')[1]});
          const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
          verificarEixo(topo.S,topo.pos,'etapa-'+etapa);
-         if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6))throw Error('Bancada não usa o plano comum');
+         if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6||JSON.stringify(r.forma)!==JSON.stringify(formas[i])))throw Error('Bancada não usa o plano comum');
          if(m._geo.esc>m._geo.escFonte+1e-7||m._geo.esc<m._geo.escFonte*.88-1e-7)throw Error('Densidade da bancada inválida');
          const fonteCapturada=m._geo.escFonte,escCapturada=m._geo.esc;
          const posAntes=JSON.stringify(topo.pos);m.atualizar();
@@ -380,12 +380,12 @@ const {execFileSync}=require('node:child_process');
          if(m.anim){verifica(m.anim.depois,m.anim.posB,etapa);verificarEixo(m.anim.depois,m.anim.posB,'resultado-'+etapa);}
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
-         if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
+         if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6)||escolha.rotaVersao!==2||JSON.stringify(escolha.formasRotas)!==JSON.stringify(formas))throw Error('Relatório não registrou as curvas da bancada');
          if(escolha.escalaFonte!==fonteCapturada||escolha.escalaRotas!==escCapturada)throw Error('Tipografia do relatório divergiu da bancada');
          const comp=DM.compactarAgua(escolha.S,escolha.pos,escolha.setas,escolha.aguasAbertas);
          if(!escolha.compactacao||comp.grupos.length!==m._geo.gruposCompactos.length)throw Error('Compactação divergente da bancada');
          const fig=new DOMParser().parseFromString(RelatorioSIRO.figura(escolha,'paridade',QRel.esc),'text/html').querySelector('[data-siro-rotas]');
-         if(!fig||JSON.parse(fig.dataset.siroRotas).some((r,i)=>Math.abs(Number(r[1])-curvas[i])>.001))throw Error('SVG divergiu da bancada');
+         if(!fig||JSON.parse(fig.dataset.siroRotas).some((r,i)=>Math.abs(Number(r[1])-curvas[i])>.001)||JSON.stringify(JSON.parse(fig.dataset.siroFormas))!==JSON.stringify(formas))throw Error('SVG divergiu da bancada');
          if(fonteCapturada>escCapturada&&Math.abs(Number(fig.dataset.siroDensidade)-escCapturada/fonteCapturada)>.001)throw Error('Densidade SVG divergente');
        }
        const r=QRel.ativo('SIRO',null,false),d=QRel.descritorAtividade(r);

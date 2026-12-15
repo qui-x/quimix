@@ -450,7 +450,7 @@ class ModuloMecanismo {
     escFonte=escFonte||this._escalaFonteRotas();
     var comp=this._compactacao(S,pos,setas,abertas),chave=JSON.stringify([S,pos,escala,escFonte,comp,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
     if(this._cacheRotas&&this._cacheRotas.chave===chave)return this._cacheRotas.plano;
-    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);});
+    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);},true);
     this._cacheRotas={chave:chave,plano:plano};return plano;
   }
   /* ══ A CENA ═══════════════════════════════════════════════════ */
@@ -482,10 +482,10 @@ class ModuloMecanismo {
     }
     var plano=this.estado==='lab'&&!this.lit?this._planoSetas(c.S,c.pos,this.setas,geo.esc):null;
     if (this.estado === 'lab' && !this.lit) this.setas.forEach(function (s,i) {
-      var rota=plano&&plano[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geo.encaixes):geo.encaixes); if (!q) return;
+      var rota=plano&&plano[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geo.encaixes,true):geo.encaixes); if (!q) return;
       var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k || 0.32) * L);
       if(rota)curva=rota.curva;
-      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), rota?null:fundo);   // nasce crescendo
+      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), rota?null:fundo,rota&&rota.forma);   // nasce crescendo
     });
     if (this.arr && this.arr.moveu && this.arr.fonte.eletrofilo) {   // LEVANDO O ÍON: tracejado até o dedo; com destino, a seta certa (dos elétrons ao íon)
       var aE = this.arr; ctx.save();
@@ -536,14 +536,14 @@ class ModuloMecanismo {
       if (!a.enc) a.enc = DM.desenhar(ctx, p.antes, posA, area, P, { transform: tf, alpha: 0, compactacao:a.compactacaoA }).encaixes;   // os encaixes do "antes" intacto (invisível), guardados no 1º quadro
       var geoSetas = { encaixes: a.enc };
       a.setas.forEach(function (s, i) {
-        var rota=a.planoRotas&&a.planoRotas[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geoSetas.encaixes):geoSetas.encaixes); if (!q) return;
+        var rota=a.planoRotas&&a.planoRotas[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geoSetas.encaixes,true):geoSetas.encaixes); if (!q) return;
         if (!rota&&s.k == null) s.k = 0.32 * DM.ladoLivre(geoSetas.encaixes.atomos, q.x0, q.y0, q.x1, q.y1, 0.32 * Math.hypot(q.x1 - q.x0, q.y1 - q.y0));
         var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k) * L);
         if(rota)curva=rota.curva*tf.esc/a.escalaRotas;
         var prog = a.uma ? Math.max(0, Math.min(1, (dt - i * 0.5 * a.lento) / (0.45 * a.lento))) : 1;
-        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, rota?null:fundo); ctx.restore();   // as completadas, tracejadas
+        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, rota?null:fundo,rota&&rota.forma); ctx.restore();   // as completadas, tracejadas
         if (t > 0) {                                                // os elétrons andam pela seta
-          var u = suave(t / 0.5), e = DM.pontoNaSeta(q.x0, q.y0, q.x1, q.y1, curva, u), dx = q.x1 - q.x0, dy = q.y1 - q.y0, n = Math.hypot(dx, dy) || 1;
+          var u = suave(t / 0.5), e = DM.pontoNaSeta(q.x0, q.y0, q.x1, q.y1, curva, u,rota&&rota.forma), dx = q.x1 - q.x0, dy = q.y1 - q.y0, n = Math.hypot(dx, dy) || 1;
           ctx.save(); ctx.fillStyle = P.acento; ctx.globalAlpha = 1 - suave((t - 0.5) / 0.15);
           (s.n === 1 ? [0] : [-1, 1]).forEach(function (k) { ctx.beginPath(); ctx.arc(e.x + (-dy / n) * k * 4.5, e.y + (dx / n) * k * 4.5, 3.6, 0, Math.PI * 2); ctx.fill(); });
           ctx.restore();

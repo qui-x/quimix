@@ -75,7 +75,10 @@
       if(Number.isFinite(escala)&&escala>0&&escala<=200&&c.setas.length){
         c.escalaRotas=escala;
         var geo=DM.geometriaSetas(c.S,c.pos,escala,comp,c.escalaFonte);
-        c.rotas=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}).map(function(r){return r?[r.original,r.curva,r.antes,r.custo]:null;});
+        var plano=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},true);
+        c.rotaVersao=2;
+        c.rotas=plano.map(function(r){return r?[r.original,r.curva,r.antes,r.custo]:null;});
+        c.formasRotas=plano.map(function(r){return r?r.forma:null;});
       }
       return c;
     } catch(e) { return null; }
@@ -395,10 +398,10 @@
       var comp=c.compactacao===true?DM.compactarAgua(c.S,c.pos,c.setas,Array.isArray(c.aguasAbertas)?c.aguasAbertas:[]):null;
       var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:escala,escFonte:escFonte,ox:0,oy:0},rotas:legivel,compactacao:comp});
       var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[];
-      var plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}):null;
+      var refinar=c.rotaVersao===2,formas=[],plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},refinar):null;
       c.setas.forEach(function(s,i){
-        var enc=geo.encaixes;
-        if(s.de.at&&Number.isInteger(s.parEscolhido)){
+        var enc=refinar?DM.encaixesDaSeta(s,geo.encaixes,true):geo.encaixes;
+        if(!refinar&&s.de.at&&Number.isInteger(s.parEscolhido)){
           var pares=enc.pares.filter(function(p){return p.at===s.de.at;});
           if(pares[s.parEscolhido])enc=Object.assign({},enc,{pares:enc.pares.filter(function(p){return p.at!==s.de.at;}).concat(pares[s.parEscolhido])});
         }
@@ -409,6 +412,7 @@
         if(k==null){k=0.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,0.32*L);inferidas++;}
         if(s.sugerida)sugeridas++;
         var curva=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
+        var forma=null;
         if(legivel){
           var rota=plano[i];if(!rota)throw Error('rota sem encaixe');
           // Registros novos guardam a decisão da bancada. Registros antigos
@@ -418,13 +422,14 @@
           if(Array.isArray(salva)&&salva.length===4&&salva.every(function(x,j){return Number.isFinite(x)&&Math.abs(x-dados[j])<.001;}))dados=salva;
           if(Math.abs(dados[1]-dados[0])>.001)ajustes++;
           diagnostico.push(dados.map(num));curva=dados[1];
+          if(refinar){forma=rota.forma;var salvaForma=Array.isArray(c.formasRotas)&&c.formasRotas[i];if(Array.isArray(salvaForma)&&salvaForma.length===4&&salvaForma.every(function(x,j){return Number.isFinite(x)&&Math.abs(x-forma[j])<.001;}))forma=salvaForma;formas.push(forma);}
         }
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
         // O halo branco do canvas apagava letras/traços no papel. No piloto
         // tipográfico, eliminar esse halo; a curva já procura uma rota livre.
-        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,curva,1,legivel?null:P.fundo);ctx.restore();
+        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,curva,1,legivel?null:P.fundo,forma);ctx.restore();
       });
-      return '<figure class="siro-rel-fig"'+(capturada&&escFonte>escala?' data-siro-densidade="'+num(escala/escFonte)+'"':'')+(comp&&comp.grupos.length?' data-siro-aguas="'+comp.grupos[0].n+'"':'')+(legivel&&diagnostico.length?' data-siro-rotas="'+esc(JSON.stringify(diagnostico))+'" data-siro-ajustes="'+ajustes+'"':'')+'><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig"'+(capturada&&escFonte>escala?' data-siro-densidade="'+num(escala/escFonte)+'"':'')+(comp&&comp.grupos.length?' data-siro-aguas="'+comp.grupos[0].n+'"':'')+(refinar&&formas.length?' data-siro-formas="'+esc(JSON.stringify(formas))+'"':'')+(legivel&&diagnostico.length?' data-siro-rotas="'+esc(JSON.stringify(diagnostico))+'" data-siro-ajustes="'+ajustes+'"':'')+'><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
