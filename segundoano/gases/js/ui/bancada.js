@@ -15,7 +15,7 @@
  function inside(b){return box(b.x+12,b.y+48,b.w-24,b.h-60)}
  function layout(W,H,wideRatio=.62){
   const pad=clamp(W*.035,10,30), top=40, bottom=48, gap=12, w=W-2*pad,h=Math.max(1,H-top-bottom), narrow=W<620;
-  if(narrow){const a=Math.max(1,(h-gap)*.57);return {narrow,a:box(pad,top,w,a),b:box(pad,top+a+gap,w,h-a-gap)}}
+  if(narrow){const a=Math.max(1,(h-gap)*.52);return {narrow,a:box(pad,top,w,a),b:box(pad,top+a+gap,w,h-a-gap)}}
   const a=(w-gap)*wideRatio;return {narrow,a:box(pad,top,a,h),b:box(pad+a+gap,top,w-a-gap,h)}
  }
  function header(ctx,W,title,subtitle){label(ctx,title,W/2,12,{size:15,bold:true,maxW:W-24});label(ctx,subtitle,W/2,29,{size:10,color:muted(),maxW:W-24})}
@@ -23,7 +23,7 @@
  function metric(ctx,b,name,val){rect(ctx,b,panel(),border(),7);label(ctx,name,b.x+8,b.y+b.h*.28,{align:'left',size:10,color:muted(),maxW:b.w-16});label(ctx,val,b.x+8,b.y+b.h*.69,{align:'left',size:clamp(b.w*.12,12,21),bold:true,maxW:b.w-16})}
  function metrics(ctx,b,items,cols=2){const g=7,rows=Math.ceil(items.length/cols),w=(b.w-g*(cols-1))/cols,h=(b.h-g*(rows-1))/rows;items.forEach(([k,v],i)=>metric(ctx,box(b.x+(i%cols)*(w+g),b.y+Math.floor(i/cols)*(h+g),w,h),k,v))}
  function tank(ctx,b,T){rect(ctx,b,S.toRgba(S.hex6(C('--accent-cyan','#38bdf8')),.055),glass(),10);line(ctx,b.x+5,b.y+11,b.x+5,b.y+b.h-11,C('--glass','#64748b'),1);line(ctx,b.x+b.w-5,b.y+11,b.x+b.w-5,b.y+b.h-11,C('--glass','#64748b'),1);line(ctx,b.x-5,b.y+b.h+4,b.x+b.w+5,b.y+b.h+4,glass(),3);return box(b.x+7,b.y+7,b.w-14,b.h-14)}
- function particleField(ctx,eng,b,gas,r,time,velocity=false){ctx.save();S.GasVisual.clip(ctx,b);eng.parts.forEach((p,i)=>{const col=velocity?S.speedColor(clamp(Math.hypot(p.vx,p.vy)/(Math.max(1,eng.sigmaT)*3.4),0,1)):gas.cor;S.GasVisual.draw(ctx,p,gas.id,r,time,i,col,{velocity})});ctx.restore()}
+ function particleField(ctx,eng,b,gas,r,time,velocity=false){ctx.save();S.GasVisual.clip(ctx,b);eng.parts.forEach((p,i)=>{const col=velocity?S.speedColor(clamp(Math.hypot(p.vx,p.vy)/(Math.max(1,eng.sigmaT)*3.4),0,1)):gas.cor;S.GasVisual.draw(ctx,p,gas.id,r,time,i,col,{velocity,visualScale:S.GasVisual.adaptiveScale(b,eng.parts.length)})});ctx.restore()}
  function scalePressure(v){const n=Math.max(1,Number.isFinite(v)?v:1)*1.12,p=Math.pow(10,Math.floor(Math.log10(n)));return ([1,2,2.5,5,10].find(k=>k*p>=n)||10)*p}
  function pressure(ctx,m,b,P,ideal,cor){const r=Math.max(12,Math.min(b.w*.30,b.h*.30,94)),cx=b.x+b.w/2,cy=b.y+b.h*.46,scale=scalePressure(Math.max(P,ideal??P));line(ctx,cx,cy+r,cx,b.y+b.h-8,glass(),3);ctx.save();ctx.beginPath();ctx.arc(cx,cy,r+5,0,Math.PI*2);ctx.fillStyle=panel();ctx.fill();ctx.strokeStyle=glass();ctx.lineWidth=2;ctx.stroke();ctx.restore();if(ideal===null)m._gauge(ctx,cx,cy,r,P,scale,cor);else m._gauge2(ctx,cx,cy,r,P,ideal,scale,cor);label(ctx,fmt(P,2)+' atm',cx,cy+r+19,{size:13,bold:true,maxW:b.w-8})}
  function transform(m,ctx,W,H,app){
@@ -87,7 +87,7 @@
   header(ctx,W,'Mistura de gases',X.view==='dalton'?'Lei de Dalton · pressões parciais':'Lei de Amagat · volumes parciais');
   section(ctx,L.a,'Câmara de mistura','Espécies compartilham todo o recipiente');section(ctx,L.b,X.view==='dalton'?'Pressões parciais':'Volumes parciais',X.view==='dalton'?'Estimativas medidas e valores ideais':'Volumes hipotéticos à mesma pressão');
   const chamber=box(a.x,a.y+6,a.w,a.h*.79),bb=tank(ctx,chamber,X.T);X.eng.setBox(bb);
-  ctx.save();S.GasVisual.clip(ctx,bb);X.eng.parts.forEach((p,i)=>{const sp=X.eng.specs[p.sp];if(!sp)return;S.GasVisual.draw(ctx,p,sp.id,clamp(2.2+Math.sqrt(sp.M)*.17,2.4,5.4),app.time,i,sp.cor)});ctx.restore();
+  ctx.save();S.GasVisual.clip(ctx,bb);X.eng.parts.forEach((p,i)=>{const sp=X.eng.specs[p.sp];if(!sp)return;S.GasVisual.draw(ctx,p,sp.id,clamp(2.2+Math.sqrt(sp.M)*.17,2.4,5.4),app.time,i,sp.cor,{visualScale:S.GasVisual.adaptiveScale(bb,X.eng.parts.length)})});ctx.restore();
   label(ctx,fmt(c.nTot,2)+' mol · '+fmt(X.V)+' L · '+fmt(X.T,0)+' K',a.x+a.w/2,a.y+a.h-8,{size:11,bold:true,maxW:a.w});
   if(!c.itens.length){label(ctx,'Adicione gases nos controles',b.x+b.w/2,b.y+b.h/2,{maxW:b.w});return}
   const dalton=X.view==='dalton',total=dalton?c.somaMed:X.V,scale=dalton?scalePressure(Math.max(c.Ptot,c.somaMed,c.PtotMed)):Math.max(1e-9,X.V),bar=box(b.x,b.y+8,b.w,Math.min(30,b.h*.16));
