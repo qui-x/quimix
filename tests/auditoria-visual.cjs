@@ -135,6 +135,36 @@ async function activate(page,mode,profile){
  }
  throw Error('Controle de ativação inacessível: '+mode.key);
 }
+async function quickAudit(page,profile,mode){
+ const dock=page.locator('#quick-dock');
+ if(profile==='desktop'){if(await dock.isVisible())throw Error('Doca rápida indevida no desktop');return {desktopHidden:true}}
+ if(!await dock.isVisible())throw Error('Doca rápida não exibida no mobile');
+ const range=dock.locator('.quick-cell:has(.quick-step)').first();
+ const key=await range.getAttribute('data-quick-key');
+ const before=await page.locator('#'+key).inputValue();
+ const plus=range.locator('button').last(),minus=range.locator('button').first();
+ const btn=await plus.isEnabled()?plus:minus;
+ await btn.tap();const after=await page.locator('#'+key).inputValue();
+ if(before===after)throw Error('Atalho não sincronizou '+key);
+ const opposite=btn===plus?minus:plus;await opposite.tap();
+ if(Number(await page.locator('#'+key).inputValue())!==Number(before))throw Error('Atalho não restaurou valor original');
+ const h1=await page.locator('#sim-canvas').evaluate(e=>e.getBoundingClientRect().height);
+ await page.locator('#quick-toggle').tap();
+ await page.waitForTimeout(200);
+ const h2=await page.locator('#sim-canvas').evaluate(e=>e.getBoundingClientRect().height);
+ if(h2<h1+40||await page.locator('#quick-list').isVisible())throw Error('Recolhimento não liberou a bancada');
+ await page.locator('#quick-toggle').tap();
+ await page.locator('#quick-settings').tap();
+ await page.waitForTimeout(350);
+ if(await page.locator('#mobile-menu-btn').getAttribute('aria-expanded')!=='true')throw Error('Configuração não abriu bottom sheet');
+ const cb=page.locator('#quick-config-list input:checked').first();
+ const opt=await cb.getAttribute('data-quick-id');await cb.scrollIntoViewIfNeeded();await cb.tap();
+ const saved=await page.evaluate(m=>JSON.parse(localStorage.getItem('quimix_sigas_quick_v1')||'{}')[m],mode);
+ if(!Array.isArray(saved)||saved.includes(opt))throw Error('Preferência não persistiu');
+ await page.locator('#quick-reset').scrollIntoViewIfNeeded();await page.locator('#quick-reset').tap();
+ await closeMobileDrawer(page);
+ return {mobileVisible:true,control:key,before,after,expandedHeight:h1,collapsedHeight:h2,settings:true,persistence:true};
+}
 async function metrics(page){
  return page.evaluate(()=>({
   title:document.title,viewport:[innerWidth,innerHeight],
@@ -274,7 +304,8 @@ async function saveVideo(page,video,start,sim,profile,label,valid){
        await dismiss(modePage);
        if(!(await discover(modePage)).some(m=>m.key===mode.key&&m.active))throw Error('Modo não confirmou estado ativo: '+mode.key);
        if(name==='mobile'){await drawer(modePage,'left',false);await drawer(modePage,'right',false);}
-       await shot(modePage,'mecanicas',sim.id,name,label+'-bancada',{mode:mode.key,label:mode.label,dismissed:dismissedAfter});
+       const quick=sim.id==='SIGAS'?await quickAudit(modePage,name,mode.key):null;
+       await shot(modePage,'mecanicas',sim.id,name,label+'-bancada',{mode:mode.key,label:mode.label,dismissed:dismissedAfter,quick});
        startVideo=(Date.now()-startedAt)/1000;
        if(videoEnabled)await modePage.waitForTimeout(2000);
        const opened=name==='mobile'?await drawer(modePage,'right',true):await openRail(modePage,'right');
