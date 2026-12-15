@@ -6,7 +6,7 @@ const engine = process.env.AUDIT_BROWSER || 'chromium';
 if (!['chromium','firefox','webkit'].includes(engine)) throw Error('Engine inválida');
 const out = process.env.AUDIT_OUT || 'audit-quimix';
 const base = process.env.AUDIT_URL || 'http://127.0.0.1:8765/';
-const scope = [
+const allSimulators = [
  ['SIGAS','segundoano/gases',5], ['SISOL','segundoano/solucoes',4],
  ['SITQ','segundoano/termoquimica',6], ['SICQ','segundoano/cinetica',7],
  ['SIEQ','segundoano/equilibrio',9], ['SIEL','segundoano/eletroquimica',6],
@@ -14,6 +14,9 @@ const scope = [
  ['SIPT','terceiroano/petroleo',0], ['SIPL','terceiroano/polimeros',0],
  ['SIQA','terceiroano/ambiental',3], ['SIQB','terceiroano/bioquimica',3]
 ].map(([id,folder,expected])=>({id,route:folder+'/index.html',expected}));
+const selected=(process.env.AUDIT_SIMULATOR||'SIGAS').toUpperCase();
+const scope=allSimulators.filter(s=>selected==='ALL'||s.id===selected);
+if(!scope.length)throw Error('Simulador inválido: '+selected);
 const profiles=[
  {name:'desktop',viewport:{width:1440,height:900},deviceScaleFactor:1},
  {name:'mobile',viewport:{width:390,height:844},deviceScaleFactor:1,...(engine==='firefox'?{}:{isMobile:true}),hasTouch:true}
@@ -69,11 +72,35 @@ async function openRail(page,side){
  if(await visible(loc)){await loc.first().click({timeout:3500});await page.waitForTimeout(250);return true}
  return false;
 }
+async function closeMobileDrawer(page){
+ const backdrop=page.locator('#mobile-backdrop');
+ if(!await visible(backdrop))return;
+ // O fundo é o controle nativo de fechamento. Escolher ponto realmente
+ // exposto, pois o centro pode estar coberto pela própria gaveta.
+ const point=await backdrop.evaluate(el=>{
+  const r=el.getBoundingClientRect();
+  for(const y of [0.25,0.5,0.12,0.7,0.05])for(const x of [0.5,0.1,0.9,0.25,0.75]){
+   const px=r.left+r.width*x,py=r.top+r.height*y;
+   if(document.elementFromPoint(px,py)===el)return {x:px,y:py};
+  }
+  return null;
+ });
+ if(point)await page.touchscreen.tap(point.x,point.y);
+ else await page.keyboard.press('Escape'); // alternativa nativa, não força DOM
+ await backdrop.waitFor({state:'hidden',timeout:5000});
+ await page.waitForTimeout(400);
+}
 async function drawer(page,side,open){
  const loc=page.locator(side==='left'?'#mobile-info-btn':'#mobile-menu-btn');
  if(!await visible(loc))return false;
  const current=await loc.first().getAttribute('aria-expanded')==='true';
- if(current!==open){await loc.first().click({timeout:3500});await page.waitForTimeout(350)}
+ if(open&&!current){
+  await closeMobileDrawer(page);
+  await loc.first().tap({timeout:5000});
+  await page.waitForTimeout(400);
+ }else if(!open&&current)await closeMobileDrawer(page);
+ const actual=await loc.first().getAttribute('aria-expanded')==='true';
+ if(actual!==open)throw Error('Gaveta '+side+' não confirmou '+(open?'abertura':'fechamento'));
  return true;
 }
 async function modePanelReady(head){
@@ -140,7 +167,7 @@ function wire(page,logs){
  page.on('requestfailed',r=>logs.push({type:'requestfailed',url:r.url(),message:r.failure()?.errorText}));
  page.on('response',r=>{if(r.status()>=400)logs.push({type:'http',url:r.url(),status:r.status()})});
 }
-async function sample(page,profile){
+async function sample(page,profile,simulator,mode){
  const actions=[];
  const area=page.locator('#sidebar-right');
  const report=async (type,control,fn)=>{
@@ -157,7 +184,8 @@ async function sample(page,profile){
    await page.waitForTimeout(150);
   }
  }
- const ranges=area.locator('input[type="range"]:enabled');
+ const preferred=simulator==='SIGAS'?({transform:['tr-v','tr-t'],clapeyron:['cla-v','cla-t'],graham:['graham-t'],cinetica:['kin-t','kin-v'],mistura:['mix-na','mix-nb']}[mode]||[]):[];
+ const ranges=preferred.length?area.locator(preferred.map(id=>'#'+id+':enabled').join(',')):area.locator('input[type="range"]:enabled');
  let changed=0;
  for(let i=0;i<await ranges.count()&&changed<2;i++){
   const r=ranges.nth(i);if(!await visible(r))continue;changed++;
@@ -252,7 +280,7 @@ async function saveVideo(page,video,start,sim,profile,label,valid){
        const opened=name==='mobile'?await drawer(modePage,'right',true):await openRail(modePage,'right');
        if(opened||await visible(modePage.locator('#sidebar-right')))await shot(modePage,'mecanicas',sim.id,name,label+'-controles',{mode:mode.key,label:mode.label});
        if(videoEnabled){
-        trial=await sample(modePage,name);
+        trial=await sample(modePage,name,sim.id,mode.key);
         if(!trial.actions.some(a=>a.status==='executed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',error:'Nenhuma ação da amostra executada; requer análise manual'});
         for(const act of trial.actions.filter(a=>a.status==='failed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',control:act.control,error:act.error});
         await shot(modePage,'mecanicas',sim.id,name,label+'-apos-interacao',{mode:mode.key,trial});
