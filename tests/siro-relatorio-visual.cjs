@@ -159,6 +159,25 @@ const {execFileSync}=require('node:child_process');
     assert.equal(grade.duasColunas,nome==='desktop');
     assert.equal(grade.extravasamento,false);
     assert.equal(grade.linhas,Math.ceil(grade.quadros/2));
+    // Esquema limpo: nenhuma moldura, nenhuma indicação textual de continuidade;
+    // setas de reação são SVGs separados das setas eletrônicas.
+    const conferirEsquema=(e)=>{
+      const q=[...e.querySelectorAll('.siro-rel-quadro')];
+      const setas=[...e.querySelectorAll('.siro-rel-seta-reacao')];
+      const linhas=[...e.querySelectorAll('.siro-rel-linha')];
+      return {semBordas:q.every(x=>parseFloat(getComputedStyle(x).borderTopWidth)===0),
+        setas:setas.length,vetoriais:setas.every(x=>x.tagName.toLowerCase()==='svg'&&x.querySelectorAll('path').length===2),
+        semTexto:!e.querySelector('.siro-rel-transformacao,.siro-rel-destino')&&!e.textContent.includes('Continuação na linha seguinte'),
+        semNotas:!e.querySelector('.siro-rel-notas'),
+        linhasInversas:linhas.filter(x=>getComputedStyle(x).direction==='rtl').length,
+        semCortes:q.every(x=>x.scrollWidth<=x.clientWidth+2)};
+    };
+    const esquema=await page.locator('.siro-rel-sequencia').evaluate(conferirEsquema);
+    assert.ok(esquema.semBordas&&esquema.vetoriais&&esquema.semTexto&&esquema.semNotas&&esquema.semCortes);
+    assert.equal(esquema.setas,percurso.previstos);
+    assert.equal(esquema.linhasInversas,nome==='desktop'?Math.floor(grade.linhas/2):0);
+    console.log('esquema-limpo',nome,JSON.stringify({id,...esquema}));
+    await page.locator('.siro-rel-sequencia').screenshot({path:'siro-capturas/'+nome+'-'+id+'-esquema.png'});
     console.log('grade',nome,JSON.stringify({id,...grade}));
     // Capturar a janela real em ordem, com sobreposição para não perder texto.
     const scroll=page.locator(viewport.width<=560?'.qrel-dialog':'.qrel-corpo');
@@ -209,6 +228,11 @@ const {execFileSync}=require('node:child_process');
         }
         await page.evaluate(()=>QRel.fechar());
         await page.emulateMedia({media:'print'});
+        const esquemaImp=await page.locator('#qrel-print .siro-rel-sequencia').evaluate(conferirEsquema);
+        assert.ok(esquemaImp.semBordas&&esquemaImp.vetoriais&&esquemaImp.semTexto&&esquemaImp.semNotas&&esquemaImp.semCortes,'Esquema impresso divergente');
+        assert.equal(esquemaImp.setas,percurso.previstos);
+        assert.equal(esquemaImp.linhasInversas,Math.floor(grade.linhas/2));
+        console.log('esquema-impresso',JSON.stringify({id,marcado,...esquemaImp}));
         const arquivo='siro-capturas/'+id+'-relatorio'+(marcado?'-com-opcional':'')+'.pdf';
         await page.pdf({path:arquivo,format:'A4',printBackground:true,preferCSSPageSize:true});
         const info=execFileSync('pdfinfo',[arquivo],{encoding:'utf8'});
