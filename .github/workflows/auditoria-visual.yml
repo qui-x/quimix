@@ -1,14 +1,21 @@
-name: Auditoria interativa QuimiX
+name: Auditoria individual QuimiX
 on:
   push:
     branches:
       - qa/auditoria-visual-geral-2026-12-15
   workflow_dispatch:
+    inputs:
+      simulator:
+        description: Simulador a auditar individualmente
+        required: true
+        type: choice
+        default: SIGAS
+        options: [SIGAS, SISOL, SITQ, SICQ, SIEQ, SIEL, SIRAD, SIPC, SIPT, SIPL, SIQA, SIQB]
 permissions:
   contents: read
 jobs:
   screenshots:
-    name: Mecânicas (${{ matrix.browser }} / ${{ matrix.profile }})
+    name: ${{ inputs.simulator || 'SIGAS' }} (${{ matrix.browser }} / ${{ matrix.profile }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -19,6 +26,7 @@ jobs:
       AUDIT_BROWSER: ${{ matrix.browser }}
       AUDIT_PROFILE: ${{ matrix.profile }}
       AUDIT_VIDEO: '1'
+      AUDIT_SIMULATOR: ${{ inputs.simulator || 'SIGAS' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +48,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-mecanicas-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-mecanicas-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/mecanicas/
           if-no-files-found: warn
           retention-days: 14
@@ -48,7 +56,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-construcao-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-construcao-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/construcao/
           if-no-files-found: warn
           retention-days: 14
@@ -56,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-referencia-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-referencia-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/referencia/
           if-no-files-found: warn
           retention-days: 14
@@ -64,7 +72,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/diagnostico/
           if-no-files-found: warn
           retention-days: 14
@@ -72,7 +80,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-manifesto-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-manifesto-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/manifest.json
           if-no-files-found: warn
           retention-days: 14
@@ -80,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-videos-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-videos-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/videos/
           if-no-files-found: warn
           retention-days: 14
@@ -88,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-video-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
+          name: quimix-${{ inputs.simulator || 'SIGAS' }}-video-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/video-diagnostico/
           if-no-files-found: warn
           retention-days: 14
