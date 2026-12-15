@@ -337,8 +337,12 @@ test('SIRO: rota v2 mantém extremos e lado do gesto, com controles independente
   const obst=[{x:70,y:30,rx:12,ry:10,peso:6},{x:25,y:20,rx:10,ry:12,peso:5}];
   const r=DM.refinarRotaSeta(q,-30,obst,{saida:{x:-1,y:0},chegada:{x:-1,y:0}});
   assert.ok(r.curva<0);assert.ok(r.custo<=r.antes+1e-7);assert.equal(r.forma.length,4);
-  assert.deepEqual(r.pontos[0],{x:100,y:10});assert.deepEqual(r.pontos[40],{x:0,y:0});
-  assert.deepEqual(DM.pontoNaSeta(100,10,0,0,r.curva,.5,r.forma),r.pontos[20]);
+  // Os pontos são objetos criados no contexto vm do renderizador. Compare
+  // coordenadas, não protótipos de objetos entre contextos JavaScript.
+  assert.equal(r.pontos[0].x,100);assert.equal(r.pontos[0].y,10);
+  assert.equal(r.pontos[40].x,0);assert.equal(r.pontos[40].y,0);
+  const meio=DM.pontoNaSeta(100,10,0,0,r.curva,.5,r.forma);
+  assert.equal(meio.x,r.pontos[20].x);assert.equal(meio.y,r.pontos[20].y);
   const enc={atomos:[{at:'o',x:100,y:0},{at:'c',x:0,y:0}],pares:[{at:'o',x:110,y:0},{at:'o',x:90,y:0}]};
   const s={n:2,de:{at:'o'},para:{at:'c'}};
   assert.equal(DM.encaixesDaSeta(s,enc,true).pares[0].x,90);
