@@ -219,14 +219,14 @@
       if(!r||typeof r!=='object')return;
       if(r.tipo==='tentativa'){
         if(!Number.isSafeInteger(r.n)||r.n<=0||por[r.n])return;
-        var nova = { n: r.n, t: r.t, modulo:r.modulo,moduloId:r.moduloId,modelo:r.modelo,substrato:r.substrato,inicial:r.inicial,passoInicial:r.passoInicial,reacao:r.reacao,condicoes:r.condicoes||{},setas:0,farpas:0,desfeitas:0,recusas:[],passos:[],vigentes:[],pendente:null,
+        var nova = { n: r.n, t: r.t, modulo:r.modulo,moduloId:r.moduloId,modelo:r.modelo,substrato:r.substrato,inicial:r.inicial,passoInicial:r.passoInicial,reacao:r.reacao,condicoes:r.condicoes||{},setas:0,farpas:0,desfeitas:0,recusas:[],passos:[],vigentes:[],pendente:null,pendenteRecusada:false,
                      literaturaAbertaAntes: null, literatura: 0, resultado: null, faisca: false, voltas: 0 };
         por[r.n] = nova; tents.push(nova); return;
       }
       var atual=Number.isSafeInteger(r.tent)?por[r.tent]:null;if(!atual)return;
-      if(r.tipo==='seta'){atual.setas++;if(r.farpa)atual.farpas++;atual.pendente=r.escolha||null;}
-      else if(r.tipo==='seta-desfeita'||r.tipo==='setas-limpas'){atual.desfeitas++;atual.pendente=r.escolha||null;}
-      else if (r.tipo === 'recusa') atual.recusas.push(r);
+      if(r.tipo==='seta'){atual.setas++;if(r.farpa)atual.farpas++;atual.pendente=r.escolha||null;atual.pendenteRecusada=false;}
+      else if(r.tipo==='seta-desfeita'||r.tipo==='setas-limpas'){atual.desfeitas++;atual.pendente=r.escolha||null;atual.pendenteRecusada=false;}
+      else if(r.tipo==='recusa'){atual.recusas.push(r);atual.pendenteRecusada=true;}
       else if(r.tipo==='passo'){atual.passos.push(r);atual.vigentes.push(r);atual.pendente=null;}
       else if(r.tipo==='voltar'){atual.voltas++;atual.vigentes.pop();atual.resultado=null;atual.pendente=null;}
       else if (r.tipo === 'faisca') atual.faisca = true;
@@ -308,7 +308,7 @@
       if(cb&&Number.isFinite(p.dH))h+='<p><strong>ΔH da etapa:</strong> '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
       h+='</div>';
     });
-    if(t.pendente&&Array.isArray(t.pendente.setas)&&t.pendente.setas.length&&(!t.recusas.length||opcional))h+=figura(t.pendente,'Última seleção de setas ainda não aplicada',esc);
+    if(t.pendente&&Array.isArray(t.pendente.setas)&&t.pendente.setas.length&&!t.pendenteRecusada)h+=figura(t.pendente,'Última seleção de setas ainda não aplicada',esc);
     if(r){
       h+='<h4>Resultado observado</h4><p><strong>'+esc(r.produto||'—')+'</strong>'+ (r.formula?' · '+esc(r.formula):'')+(r.classificacao?' · '+esc(r.classificacao):'')+'</p>';
       if(r.semSetas)h+=figura(r.estrutura,'Produto observado — reação sem mecanismo por setas no SIRO',esc)+'<p>'+esc(r.explica||'')+'</p>';
