@@ -60,7 +60,7 @@
     try {
       if (!S || !pos) return null;
       return JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
-        return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada};
+        return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada,sugerida:!!s.sugerida};
       })}));
     } catch(e) { return null; }
   }
@@ -260,22 +260,74 @@
     function extremo(x){return x&&(tem(x.at)||(Array.isArray(x.lig)&&x.lig.length===2&&x.lig.every(tem)));}
     return c.setas.every(function(s){return s&&(s.n===1||s.n===2)&&extremo(s.de)&&extremo(s.para)&&(s.k==null||Number.isFinite(s.k)&&Math.abs(s.k)<=2);});
   }
+  /* Contexto vetorial: o mesmo desenhista químico do SIRO, sem capturar pixels.
+     O enquadramento inclui TODOS os traços, rótulos, cargas, pares e pontas.
+     Não há dependência de tema, resolução, canvas visível ou tamanho da janela. */
+  function ContextoSVG(){
+    this.elementos=[];this.caixa=[Infinity,Infinity,-Infinity,-Infinity];this.pilha=[];
+    this.fillStyle='#142130';this.strokeStyle='#142130';this.lineWidth=1;this.lineCap='round';this.lineJoin='round';
+    this.globalAlpha=1;this.font='600 18px system-ui';this.textAlign='center';this.textBaseline='middle';this.dash=[];
+    this.beginPath();
+  }
+  var CP=ContextoSVG.prototype;
+  var CAMPOS=['fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','globalAlpha','font','textAlign','textBaseline','dash'];
+  function num(v){if(!Number.isFinite(v))throw Error('coordenada inválida');return String(Math.round(v*1000)/1000);}
+  CP.save=function(){var self=this;this.pilha.push(CAMPOS.map(function(k){return self[k];}));};
+  CP.restore=function(){var self=this,v=this.pilha.pop();if(v)CAMPOS.forEach(function(k,i){self[k]=v[i];});};
+  CP.setLineDash=function(d){this.dash=d.slice();};
+  CP.beginPath=function(){this.traco=[];this.pontos=[];};
+  CP.moveTo=function(x,y){this.traco.push('M'+num(x)+' '+num(y));this.pontos.push([x,y]);};
+  CP.lineTo=function(x,y){this.traco.push('L'+num(x)+' '+num(y));this.pontos.push([x,y]);};
+  CP.closePath=function(){this.traco.push('Z');};
+  CP.arc=function(x,y,r,a,b){
+    if(Math.abs(b-a-2*Math.PI)>0.0001||r<0)throw Error('arco não suportado');
+    this.traco.push('M'+num(x+r)+' '+num(y)+' A'+num(r)+' '+num(r)+' 0 1 0 '+num(x-r)+' '+num(y)+' A'+num(r)+' '+num(r)+' 0 1 0 '+num(x+r)+' '+num(y)+' Z');
+    this.pontos.push([x-r,y-r],[x+r,y+r]);
+  };
+  CP.limite=function(x,y,m){var b=this.caixa;b[0]=Math.min(b[0],x-m);b[1]=Math.min(b[1],y-m);b[2]=Math.max(b[2],x+m);b[3]=Math.max(b[3],y+m);};
+  CP.emitir=function(tag,attrs,txt){this.elementos.push({tag:tag,attrs:attrs,txt:txt});};
+  CP.pintar=function(stroke){
+    var self=this;if(!this.traco.length)return;
+    this.pontos.forEach(function(p){self.limite(p[0],p[1],stroke?self.lineWidth/2+1:1);});
+    var a={d:this.traco.join(' '),fill:stroke?'none':this.fillStyle,opacity:num(this.globalAlpha)};
+    if(stroke){a.stroke=this.strokeStyle;a['stroke-width']=num(this.lineWidth);a['stroke-linecap']=this.lineCap;a['stroke-linejoin']=this.lineJoin;if(this.dash.length)a['stroke-dasharray']=this.dash.map(num).join(' ');}
+    this.emitir('path',a);
+  };
+  CP.stroke=function(){this.pintar(true);};CP.fill=function(){this.pintar(false);};
+  CP.fillText=function(t,x,y){
+    var f=this.font.match(/([0-9.]+)px/),size=f?Number(f[1]):18;
+    var m=Math.max(size*.8,String(t).length*size*.48);this.limite(x,y,m);
+    this.emitir('text',{x:num(x),y:num(y),'font-size':num(size),'font-family':'Arial, sans-serif','font-weight':/^700/.test(this.font)?'700':'600','text-anchor':'middle','dominant-baseline':'central',fill:this.fillStyle,opacity:num(this.globalAlpha)},String(t));
+  };
+  CP.svg=function(legenda,esc){
+    var b=this.caixa,pad=12,x=b[0]-pad,y=b[1]-pad,w=b[2]-b[0]+pad*2,h=b[3]-b[1]+pad*2;
+    if(!(w>0&&h>0))throw Error('figura vazia');
+    var corpo=this.elementos.map(function(e){
+      var a=Object.keys(e.attrs).map(function(k){return ' '+k+'="'+esc(e.attrs[k])+'"';}).join('');
+      return '<'+e.tag+a+'>'+(e.txt==null?'':esc(e.txt))+'</'+e.tag+'>';
+    }).join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:100%;height:auto;max-width:'+num(Math.max(260,w*1.35))+'px;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
+  };
   function figura(c,legenda,esc){
     try{
       if(!valida(c)||!window.Q3)throw Error('sem cena');
-      var el=document.createElement('canvas');el.width=880;el.height=420;
-      var ctx=el.getContext('2d'),DM=Q3.DesenhoMecanismo;
+      var ctx=new ContextoSVG(),DM=Q3.DesenhoMecanismo;
       var P={claro:true,fundo:'#fff',painel:'#fff',texto:'#142130',suave:'#405266',acento:'#205f35',
         elementos:{C:'#142130',H:'#142130',O:'#b3261e',N:'#1d4ed8',F:'#2f6f31',Cl:'#146c34',Br:'#7c4210',I:'#6b21a8',S:'#7a5c00'}};
-      ctx.fillStyle=P.fundo;ctx.fillRect(0,0,el.width,el.height);
-      var geo=DM.desenhar(ctx,c.S,c.pos,{x:28,y:28,w:824,h:364},P,{maxEsc:120});
+      // Escala química constante; caixa de saída cresce apenas conforme o desenho real.
+      var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:64,ox:0,oy:0}});
+      var inferidas=0,sugeridas=0;
       c.setas.forEach(function(s){
         var q=ModuloMecanismo.prototype._pontos(s,geo.encaixes);if(!q||q.ok===false)throw Error('seta sem encaixe');
-        var L=Math.hypot(q.x1-q.x0,q.y1-q.y0),k=s.k==null?0.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,0.32*L):s.k;
+        var L=Math.hypot(q.x1-q.x0,q.y1-q.y0);
+        // Não substituir o sentido do gesto pelo lado livre quando k já foi registrado.
+        var k=s.k;
+        if(k==null){k=0.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,0.32*L);inferidas++;}
+        if(s.sugerida)sugeridas++;
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
-        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,Math.sign(k||1)*Math.max(18,Math.abs(k||0.32)*L),1,P.fundo);ctx.restore();
+        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,(k>=0?1:-1)*Math.max(18,Math.abs(k)*L),1,P.fundo);ctx.restore();
       });
-      return '<figure class="siro-rel-fig" style="margin:.5em 0;break-inside:avoid"><img style="display:block;width:100%;height:auto;max-width:660px;border:1px solid #c4cbd0" src="'+esc(el.toDataURL('image/png'))+'" alt="'+esc(legenda)+'"><figcaption>'+esc(legenda)+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig" style="margin:.65em 0;break-inside:avoid"><div style="background:#fff;border:1px solid #c4cbd0;border-radius:6px;padding:.35em">'+ctx.svg(legenda,esc)+'</div><figcaption>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
@@ -354,5 +406,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura };
 }());
