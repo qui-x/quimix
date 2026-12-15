@@ -193,6 +193,20 @@ const {execFileSync}=require('node:child_process');
         await page.locator('input[data-siro-recusas]').setChecked(marcado);
         await page.locator('[data-q="imprimir"]').click();
         await page.waitForSelector('#qrel-print',{state:'attached'});
+        const blocoImp=page.locator('#qrel-print [data-siro-opcional]');
+        assert.equal(await blocoImp.count(),marcado?1:0);
+        if(marcado){
+          const fiel=await blocoImp.evaluate(e=>{
+            const r=QRel.ativo('SIRO',null,false);
+            const recusas=r.registros.filter(x=>x.tipo==='recusa');
+            const svgs=[...e.querySelectorAll('.siro-rel-svg')];
+            return svgs.length===recusas.length&&recusas.every((x,i)=>{
+              const esperado=new DOMParser().parseFromString(RelatorioSIRO.figura(x.escolha,'Setas da tentativa recusada — não aplicadas',QRel.esc),'text/html').querySelector('.siro-rel-svg');
+              return esperado&&esperado.outerHTML===svgs[i].outerHTML&&e.textContent.includes(x.motivo);
+            });
+          });
+          assert.ok(fiel,'Impressão perdeu geometria da escolha incorreta');
+        }
         await page.evaluate(()=>QRel.fechar());
         await page.emulateMedia({media:'print'});
         const arquivo='siro-capturas/'+id+'-relatorio'+(marcado?'-com-opcional':'')+'.pdf';
