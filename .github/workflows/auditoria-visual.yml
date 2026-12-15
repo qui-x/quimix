@@ -1,0 +1,50 @@
+name: Auditoria visual geral QuimiX
+on:
+  push:
+    branches:
+      - qa/auditoria-visual-geral-2026-12-15
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar navegador
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Capturar rotas e modos
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/quimix-server.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          node tests/auditoria-visual.cjs
+      - name: Publicar capturas prioritarias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-prioridade-2ano-3ano
+          path: audit-quimix/prioridade/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar capturas restantes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-regressao
+          path: audit-quimix/regressao/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar inventario e diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-manifesto
+          path: audit-quimix/manifest.json
+          if-no-files-found: warn
+          retention-days: 14
