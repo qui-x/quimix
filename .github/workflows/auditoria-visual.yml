@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - qa/auditoria-visual-geral-2026-12-15
+      - dev/sigas-representacao-molecular
   workflow_dispatch:
     inputs:
       simulator:
@@ -39,6 +40,9 @@ jobs:
           npx playwright install --with-deps ${{ matrix.browser }}
           command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           node --check tests/auditoria-visual.cjs
+          node --check segundoano/gases/js/ui/representacao-molecular.js
+          node --check segundoano/gases/js/simulation/mecanica.js
+          node -e "const fs=require('fs'),vm=require('vm'),c={window:{},SIGAS:{}}; vm.createContext(c); for(const p of ['js/data/dadosgases.js','js/ui/representacao-molecular.js'])vm.runInContext(fs.readFileSync('segundoano/gases/'+p,'utf8'),c); const ids=c.window.SIM_DATA.GASES.map(g=>g.id),g=c.SIGAS.GasVisual.geometry;if(ids.some(id=>!g[id])||ids.length!==19)throw Error('Biblioteca incompleta');console.log('Geometrias:',ids.length)"
       - name: Capturar bancadas e gravar interacoes
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/quimix-server.log 2>&1 &
