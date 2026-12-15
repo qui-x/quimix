@@ -18,13 +18,15 @@ const profiles=[
  {name:'desktop',viewport:{width:1440,height:900},deviceScaleFactor:1},
  {name:'mobile',viewport:{width:390,height:844},deviceScaleFactor:1,...(engine==='firefox'?{}:{isMobile:true}),hasTouch:true}
 ];
-const captures=[], inventory=[], failures=[];
+const captures=[], inventory=[], failures=[], recordings=[];
+const videoEnabled=process.env.AUDIT_VIDEO==='1';
+const profileFilter=process.env.AUDIT_PROFILE;
 const modesSelector='.mode-tab[data-mode-tab], .mode-activate-btn';
 const slug=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,90)||'sem-nome';
 const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 fs.mkdirSync(out,{recursive:true});
 function save(){
- fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({browser:engine,commit,scope,profiles:profiles.map(p=>p.name),inventory,captures,failures},null,2));
+ fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({browser:engine,commit,scope,profiles:profiles.map(p=>p.name),inventory,captures,recordings,failures},null,2));
 }
 async function visible(loc){return await loc.count()>0 && await loc.first().isVisible();}
 async function dismiss(page){
@@ -117,18 +119,99 @@ async function fail(page,id,profile,state,e){
  try{await shot(page,'diagnostico',id,profile,state,{error:String(e)})}catch(err){failures.push({simulator:id,profile,state,error:'diagnóstico: '+String(err)})}
  save();
 }
+
+const actionAllow=new Set(('cla-status liberar kin-mb mix-status dissolver aplicar toggle-lente toggle-zoom-curvas sup-play cur-play ord-play ene-status arr-medir mec-play add-n2o4 add-no2 aquecer resfriar comprimir expandir qk-status esc-status calc-status gotejar kps-saturar tamp-acido tamp-base hid-status pilha-status mergulhar toggle-fonte toggle-fonte-aq depositar emitir mv-sortear disparar sod-conferir ser-avancar raoult-add-a raoult-add-b osmose-run henry-abrir bio-next pep-inverter enz-status gee-next chuva-status oz-status').split(' '));
+const idAllow=new Set('btn-calor-run btn-curva-run btn-perfil-cat btn-perfil-run btn-hess-check btn-lig-inverter gibbs-25'.split(' '));
+function wire(page,logs){
+ page.on('pageerror',e=>logs.push({type:'pageerror',message:String(e)}));
+ page.on('console',m=>{if(m.type()==='error')logs.push({type:'console',message:m.text()})});
+ page.on('requestfailed',r=>logs.push({type:'requestfailed',url:r.url(),message:r.failure()?.errorText}));
+ page.on('response',r=>{if(r.status()>=400)logs.push({type:'http',url:r.url(),status:r.status()})});
+}
+async function sample(page,profile){
+ const actions=[];
+ const area=page.locator('#sidebar-right');
+ const report=async (type,control,fn)=>{
+  try{const result=await fn();actions.push({type,control,status:'executed',...result});await page.waitForTimeout(1100);}
+  catch(e){actions.push({type,control,status:'failed',error:String(e)});}
+ };
+ if(!await visible(area))return {actions,reason:'Painel de controles indisponível'};
+ // Abrir painéis recolhidos visíveis sem tocar em ações de resposta/reinício.
+ const headers=area.locator('.panel-header[aria-expanded="false"]');
+ for(let i=0;i<Math.min(await headers.count(),8);i++){
+  const h=headers.nth(i);
+  if(await visible(h)){await h.click({timeout:2500}).catch(()=>{});await page.waitForTimeout(150);i=-1;
+   // Evita reabrir indefinidamente cabeçalho que não muda seu estado.
+   if(await h.getAttribute('aria-expanded')==='false')break;
+  }
+ }
+ const ranges=area.locator('input[type="range"]:enabled');
+ let changed=0;
+ for(let i=0;i<await ranges.count()&&changed<2;i++){
+  const r=ranges.nth(i);if(!await visible(r))continue;changed++;
+  const control=await r.getAttribute('id')||'range-'+i;
+  await report('range',control,async()=>{
+   const before=await r.inputValue();
+   const box=await r.boundingBox();if(!box)throw Error('Controle sem geometria');
+   const min=Number(await r.getAttribute('min')??0),max=Number(await r.getAttribute('max')??100);
+   const fraction=Number(before)>(min+max)/2?0.28:0.72;
+   const position={x:Math.max(2,Math.min(box.width-2,box.width*fraction)),y:box.height/2};
+   if(profile==='mobile')await r.tap({position,timeout:3000});else await r.click({position,timeout:3000});
+   const after=await r.inputValue();if(after===before)throw Error('Valor não mudou');
+   return {before,after};
+  });
+ }
+ const selects=area.locator('select:enabled');
+ for(let i=0;i<await selects.count();i++){
+  const s=selects.nth(i);if(!await visible(s))continue;
+  const option=await s.evaluate(e=>[...e.options].find(o=>!o.disabled&&o.value!==e.value)?.value);
+  if(option===undefined)continue;
+  await report('select',await s.getAttribute('id')||'select-'+i,async()=>{const before=await s.inputValue();await s.selectOption(option,{timeout:3000});return {before,after:await s.inputValue()}});break;
+ }
+ const buttons=area.locator('button[data-action],button[id]');
+ let clicked=0;
+ for(let i=0;i<await buttons.count()&&clicked<2;i++){
+  const b=buttons.nth(i), action=await b.getAttribute('data-action'), id=await b.getAttribute('id');
+  if(!actionAllow.has(action)&&!idAllow.has(id))continue;
+  if(!await visible(b)||!await b.isEnabled())continue;
+  clicked++;
+  await report('action',action||id,async()=>{const label=(await b.innerText()).trim();if(profile==='mobile')await b.tap({timeout:3000});else await b.click({timeout:3000});return {label}});
+  await dismiss(page);
+ }
+ return {actions,reason:actions.length?'Amostra de controles, sem validação química':'Nenhum controle da amostra estava disponível'};
+}
+async function saveVideo(page,video,start,sim,profile,label,valid){
+ if(!video)return;
+ const raw=path.join(out,'raw-video',sim,profile,label+'.webm');
+ fs.mkdirSync(path.dirname(raw),{recursive:true});
+ await page.close();
+ await video.saveAs(raw);
+ await video.delete().catch(()=>{});
+ if(!valid||start===null){
+  const dst=path.join(out,'video-diagnostico',sim,profile,label+'.webm');
+  fs.mkdirSync(path.dirname(dst),{recursive:true});fs.renameSync(raw,dst);return;
+ }
+ const dst=path.join(out,'videos',sim,profile,label+'.mp4');
+ fs.mkdirSync(path.dirname(dst),{recursive:true});
+ try{
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-ss',Math.max(0,start).toFixed(2),'-i',raw,'-an','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-preset','veryfast','-crf','23','-pix_fmt','yuv420p','-movflags','+faststart',dst],{timeout:90000,stdio:'pipe'});
+  if(fs.statSync(dst).size<1024)throw Error('Vídeo vazio');
+  fs.unlinkSync(raw);return dst.replaceAll('\\','/');
+ }catch(e){
+  const diag=path.join(out,'video-diagnostico',sim,profile,label+'.webm');
+  fs.mkdirSync(path.dirname(diag),{recursive:true});fs.renameSync(raw,diag);if(fs.existsSync(dst))fs.unlinkSync(dst);throw e;
+ }
+}
+
 (async()=>{
  const browser=await playwright[engine].launch({headless:true});
  try{
   for(const sim of scope){
-   for(const profile of profiles){
+   for(const profile of profiles.filter(p=>!profileFilter||p.name===profileFilter)){
     const {name,...options}=profile;
-    const context=await browser.newContext({...options,...(engine==='chromium'?{serviceWorkers:'block'}:{})});
+    const context=await browser.newContext({...options,...(engine==='chromium'?{serviceWorkers:'block'}:{}),...(videoEnabled?{recordVideo:{dir:path.join(out,'tmp-video'),size:name==='desktop'?{width:1440,height:900}:{width:390,height:844}}}:{})});
     const page=await context.newPage(),logs=[];
-    page.on('pageerror',e=>logs.push({type:'pageerror',message:String(e)}));
-    page.on('console',m=>{if(m.type()==='error')logs.push({type:'console',message:m.text()})});
-    page.on('requestfailed',r=>logs.push({type:'requestfailed',url:r.url(),message:r.failure()?.errorText}));
-    page.on('response',r=>{if(r.status()>=400)logs.push({type:'http',url:r.url(),status:r.status()})});
+    wire(page,logs);
     try{
      const dismissed=await ready(page,sim.route);
      const modes=[...new Map((await discover(page)).map(m=>[m.key,m])).values()];
@@ -137,34 +220,55 @@ async function fail(page,id,profile,state,e){
      await shot(page,sim.expected===0?'construcao':'referencia',sim.id,name,'00-inicial',{dismissed,route:sim.route});
      for(let i=0;i<modes.length;i++){
       const mode=modes[i], label=String(i+1).padStart(2,'0')+'-'+slug(mode.key);
+      const startedAt=Date.now();
+      const modePage=videoEnabled?await context.newPage():page;
+      const video=videoEnabled?modePage.video():null;
+      if(videoEnabled)wire(modePage,logs);
+      let startVideo=null,valid=false,trial=null;
       try{
-       await ready(page,sim.route);
-       await activate(page,mode,name);
-       await page.waitForTimeout(450);
-       const dismissedAfter=await dismiss(page);
-       await page.waitForTimeout(2200);
-       await dismiss(page);
-       if(!(await discover(page)).some(m=>m.key===mode.key&&m.active))throw Error('Modo não confirmou estado ativo: '+mode.key);
-       if(name==='mobile'){
-        await drawer(page,'left',false);await drawer(page,'right',false);
+       await ready(modePage,sim.route);
+       await activate(modePage,mode,name);
+       await modePage.waitForTimeout(450);
+       const dismissedAfter=await dismiss(modePage);
+       await modePage.waitForTimeout(2200);
+       await dismiss(modePage);
+       if(!(await discover(modePage)).some(m=>m.key===mode.key&&m.active))throw Error('Modo não confirmou estado ativo: '+mode.key);
+       if(name==='mobile'){await drawer(modePage,'left',false);await drawer(modePage,'right',false);}
+       await shot(modePage,'mecanicas',sim.id,name,label+'-bancada',{mode:mode.key,label:mode.label,dismissed:dismissedAfter});
+       startVideo=(Date.now()-startedAt)/1000;
+       if(videoEnabled)await modePage.waitForTimeout(2000);
+       const opened=name==='mobile'?await drawer(modePage,'right',true):await openRail(modePage,'right');
+       if(opened||await visible(modePage.locator('#sidebar-right')))await shot(modePage,'mecanicas',sim.id,name,label+'-controles',{mode:mode.key,label:mode.label});
+       if(videoEnabled){
+        trial=await sample(modePage,name);
+        await shot(modePage,'mecanicas',sim.id,name,label+'-apos-interacao',{mode:mode.key,trial});
+        if(name==='mobile')await drawer(modePage,'right',false);
+        await modePage.waitForTimeout(3500);
+        await shot(modePage,'mecanicas',sim.id,name,label+'-resultado',{mode:mode.key,trial});
        }
-       await shot(page,'mecanicas',sim.id,name,label+'-bancada',{mode:mode.key,label:mode.label,dismissed:dismissedAfter});
-       const opened=name==='mobile'?await drawer(page,'right',true):await openRail(page,'right');
-       if(opened){
-        await shot(page,'mecanicas',sim.id,name,label+'-controles',{mode:mode.key,label:mode.label});
+       valid=true;
+      }catch(e){await fail(modePage,sim.id,name,label,e)}
+      finally{
+       if(video){
+        try{
+         const file=await saveVideo(modePage,video,startVideo,sim.id,name,label,valid);
+         recordings.push({simulator:sim.id,profile:name,mode:mode.key,label:mode.label,file:file||null,valid:!!file,trial});
+        }catch(e){failures.push({simulator:sim.id,profile:name,state:label+'-video',error:String(e)})}
+        save();
        }
-      }catch(e){await fail(page,sim.id,name,label,e)}
+      }
      }
     }catch(e){await fail(page,sim.id,name,'navegacao',e)}
     finally{
      const row=inventory.find(x=>x.simulator===sim.id&&x.profile===name);
      if(row)row.logs=logs;
      if(logs.some(l=>l.type==='pageerror'))failures.push({simulator:sim.id,profile:name,state:'javascript',error:'Exceção JS registrada'});
-     await context.close();save();
+     const unusedVideo=videoEnabled?page.video():null;
+     await context.close();if(unusedVideo)await unusedVideo.delete().catch(()=>{});save();
     }
    }
   }
  }finally{await browser.close();save()}
- console.log(JSON.stringify({engine,simulators:scope.length,inventory:inventory.length,mechanics:captures.filter(c=>c.category==='mecanicas').length,construction:captures.filter(c=>c.category==='construcao').length,reference:captures.filter(c=>c.category==='referencia').length,failures:failures.length}));
+ console.log(JSON.stringify({engine,simulators:scope.length,inventory:inventory.length,videos:recordings.filter(r=>r.valid).length,mechanics:captures.filter(c=>c.category==='mecanicas').length,construction:captures.filter(c=>c.category==='construcao').length,reference:captures.filter(c=>c.category==='referencia').length,failures:failures.length}));
  if(failures.length)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
