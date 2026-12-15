@@ -366,7 +366,7 @@
     }).join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:auto;height:auto;max-width:100%;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
   };
-  function figura(c,legenda,esc){
+  function figura(c,legenda,esc,compacta){
     try{
       if(!valida(c)||!window.Q3)throw Error('sem cena');
       var ctx=new ContextoSVG(),DM=Q3.DesenhoMecanismo;
@@ -390,7 +390,7 @@
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
         DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,(k>=0?1:-1)*Math.max(18,Math.abs(k)*L),1,P.fundo);ctx.restore();
       });
-      return '<figure class="siro-rel-fig"><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig"><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
@@ -439,11 +439,11 @@
   }
   function quadroHtml(q,esc,cb){
     var h='<div class="siro-rel-quadro'+(q.desfeito?' siro-rel-desfeito':'')+'" data-siro-quadro="'+q.tipo+'">';
-    if(q.tipo==='inicio')return h+'<h5>Reagentes iniciais</h5>'+figura(q.cena,'Estrutura inicial dos reagentes',esc)+'</div>';
-    if(q.tipo==='resultado')return h+'<h5>'+(q.final?'Produto final':'Resultado da etapa '+esc(q.n))+(q.desfeito?' (desfeito)':'')+'</h5>'+figura(q.cena,'Estrutura resultante',esc)+'</div>';
+    if(q.tipo==='inicio')return h+'<h5>Reagentes iniciais</h5>'+figura(q.cena,'Estrutura inicial dos reagentes',esc,true)+'</div>';
+    if(q.tipo==='resultado')return h+'<h5>'+(q.final?'Produto final':'Resultado da etapa '+esc(q.n))+(q.desfeito?' (desfeito)':'')+'</h5>'+figura(q.cena,'Estrutura resultante',esc,true)+'</div>';
     var p=q.p;
     h+='<h5>Etapa '+esc(q.n)+(q.desfeito?' (desfeita)':'')+'</h5>';
-    h+=figura(q.cena,'Setas do estudante',esc);
+    h+=figura(q.cena,'Setas do estudante',esc,true);
     if(p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))
       h+=figura(p.motor,'Motor: setas complementares tracejadas',esc);
     if(cb&&Number.isFinite(p.dH))h+='<p class="siro-rel-energia">ΔH = '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
@@ -452,11 +452,11 @@
   function sequencia(t,esc,cb){
     var q=quadros(t),h='<div class="siro-rel-sequencia">';
     for(var i=0;i<q.length;i+=2){
-      var a=q[i],b=q[i+1];
-      h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+'">'+quadroHtml(a,esc,cb);
+      var a=q[i],b=q[i+1],inversa=Math.floor(i/2)%2===1;
+      h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+(inversa?' siro-rel-linha-inversa':'')+'">'+quadroHtml(a,esc,cb);
       if(b)h+='<div class="siro-rel-conector" aria-hidden="true">'+(a.liga?setaReacao():'')+'</div>'+quadroHtml(b,esc,cb);
       h+='</div>';
-      if(b&&b.liga&&i+2<q.length)h+='<div class="siro-rel-continua" aria-hidden="true">'+setaReacao()+'</div>';
+      if(b&&b.liga&&i+2<q.length)h+='<div class="siro-rel-continua'+(inversa?' siro-rel-continua-esquerda':'')+'" aria-hidden="true">'+setaReacao()+'</div>';
     }
     return h+'</div>';
   }
