@@ -121,6 +121,7 @@
                   aria-label="Desativar o modo ativo" title="Desativar o modo ativo"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
         </span>
       </div>
+      <div id="tr-program-status" class="tr-program-status" role="status" aria-live="off" hidden></div>
       <div class="canvas-hint" aria-hidden="true" id="canvas-hint">Escolha um modo ao lado e clique em "Ativar" para iniciar a simulação.</div>
       <div class="fps-counter" aria-hidden="true" id="fps-counter">-- fps</div>
       <section id="quick-dock" class="quick-dock" aria-label="Controles rápidos do módulo" hidden>
@@ -203,6 +204,7 @@
           <div class="tr-control-group tr-manipulation" id="tr-manipulation" role="group" aria-label="Variável experimental">
             <div class="tr-group-label"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg> Variável experimental</div>
             <p class="tr-group-note" id="tr-variable-note">Altere o volume e observe a pressão.</p>
+            <p class="tr-program-note" id="tr-program-note" hidden></p>
             <div id="tr-variable">              <div id="row-tr-v" class="tr-control" >
                 <div class="slider-row tr-slider">
                   <label for="tr-v"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M8 15h8M8 9h8"/></svg> <span>Volume (V)</span></label>
@@ -574,6 +576,7 @@
   <script src="js/simulation/mecanica.js"></script>
   <script src="js/ui/bancada.js"></script>
   <script src="js/ui/controles-rapidos.js"></script>
+  <script src="js/ui/transformacao-programada.js"></script>
   <script src="js/init/app.js"></script>
 
   <!-- ═══ TOUR GUIADO (COACHMARK) — boas-vindas + por módulo ═══ -->
