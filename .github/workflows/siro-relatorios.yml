@@ -1,0 +1,37 @@
+name: SIRO - relatório piloto
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'relatorio-core.js'
+      - 'relatorio-core.css'
+      - 'terceiroano/reacoes/js/simulation/relatorio-siro.js'
+      - 'terceiroano/reacoes/js/simulation/modulo-mecanismo.js'
+      - 'terceiroano/reacoes/js/render/desenho-mecanismo.js'
+      - 'terceiroano/reacoes/css/stylereacoes.css'
+      - 'tests/siro-relatorios.cjs'
+      - 'tests/siro-relatorio-visual.cjs'
+      - '.github/workflows/siro-relatorios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relatorio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/siro-relatorios.cjs
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: command -v pdftotext && command -v pdfinfo || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+      - run: |
+          python3 -m http.server 8765 > /tmp/siro-http.log 2>&1 &
+          node tests/siro-relatorio-visual.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: siro-relatorio-capturas
+          path: siro-capturas/

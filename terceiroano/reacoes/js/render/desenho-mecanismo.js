@@ -37,9 +37,65 @@
      EMBAIXO do substrato, numa fileira — ver reagentesEmbaixo. alvo: o que o primeiro reagente ataca no substrato,
      pela literatura ({ at } ou { lig }); o substrato fica com ele virado para baixo, para os reagentes. reagente: o
      átomo do reagente que faz esse ataque (fica no alto do reagente). */
-  DM.posicoesIniciais = function (S, smilesSubstrato, embaixo) {
+  /* Eixo editorial da cadeia carbônica acíclica. O maior caminho em número
+     de ligações C–C define o eixo, não a caixa da tela nem o gabarito.
+     Empates: maior extensão geométrica, depois IDs ordenados.
+     Anéis mantêm a geometria convencional do layout original. */
+  DM.eixoCadeia=function(S,pos){
+    var Mc=M(),org=Mc.organico(S)||[],ids=org.filter(function(id){return pos[id]&&S.at[id].el==='C';}).sort();
+    if(ids.length<2)return null;
+    var viz={},arestas=0;
+    ids.forEach(function(id){viz[id]=Mc.vizinhos(S,id).filter(function(v){return ids.indexOf(v)>=0;}).sort();arestas+=viz[id].length;});
+    if(arestas/2>=ids.length)return null;
+    var melhor=null;
+    ids.forEach(function(a,i){
+      var dist={},fila=[a];dist[a]=0;
+      for(var j=0;j<fila.length;j++)viz[fila[j]].forEach(function(b){if(dist[b]==null){dist[b]=dist[fila[j]]+1;fila.push(b);}});
+      ids.slice(i+1).forEach(function(b){
+        if(!dist[b])return;
+        var dx=pos[b].x-pos[a].x,dy=pos[b].y-pos[a].y,L=Math.hypot(dx,dy);
+        if(L<1e-8)return;
+        if(!melhor||dist[b]>melhor.n||(dist[b]===melhor.n&&L>melhor.L+1e-8))melhor={a:a,b:b,n:dist[b],L:L,ang:Math.atan2(dy,dx)};
+      });
+    });
+    return melhor;
+  };
+  DM.horizontalizarCadeia=function(S,pos){
+    var eixo=DM.eixoCadeia(S,pos),out={};
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    if(!eixo)return out;
+    var org=M().organico(S).filter(function(id){return pos[id];}),cx=0,cy=0;
+    org.forEach(function(id){cx+=pos[id].x/org.length;cy+=pos[id].y/org.length;});
+    var c=Math.cos(eixo.ang),s=Math.sin(eixo.ang);
+    org.forEach(function(id){var x=pos[id].x-cx,y=pos[id].y-cy;out[id]={x:cx+x*c+y*s,y:cy-x*s+y*c};});
+    return out;
+  };
+  /* Meia-volta do substrato no plano: x e y invertem simultaneamente
+     em torno do centro da cadeia. Determinante +1 (não é espelhamento).
+     A posição de cada espécie livre permanece intacta até a organização.
+     Executar apenas na origem da reação: os passos herdam as coordenadas. */
+  DM.girarOrganico180=function(S,pos){
+    var out={},org=M().organico(S)||[],ids=org.filter(function(id){return pos[id];});
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    var ref=DM.referenciaAdicao(S,pos);
+    if(!ref)return out;
+    ids.forEach(function(id){out[id]={x:2*ref.x-pos[id].x,y:2*ref.y-pos[id].y};});
+    return out;
+  };
+  /* Medidas reais da caixa molecular, incluindo H implícitos desenhados.
+     Não conta os reagentes livres nem a faixa de fórmulas compactadas. */
+  DM.caixaOrganica=function(S,pos){
+    var ids=M().organico(S).filter(function(id){return pos[id];}),hi=DM.hImplicitos(S,pos),pts=[];
+    ids.forEach(function(id){pts.push(pos[id]);(hi[id]||[]).forEach(function(p){pts.push(p);});});
+    if(!pts.length)return null;
+    var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;});
+    var w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
+    return {largura:w,altura:h,proporcao:h>1e-8?w/h:null};
+  };
+  DM.posicoesIniciais = function (S, smilesSubstrato, embaixo, opcoes) {
     var pos = {}, Mc = M(), g = typeof smilesSubstrato === 'string' ? Q3.deSmiles(smilesSubstrato) : smilesSubstrato, lay = Q3.Geometria.layout(g), ids = g.pesados();
     ids.forEach(function (id, i) { pos['a' + (i + 1)] = { x: lay[id].x, y: lay[id].y }; });
+    if(opcoes&&opcoes.eixoHorizontal)pos=DM.horizontalizarCadeia(S,pos);
     // os H EXPLÍCITOS do substrato (os dos carbonos vizinhos, na eliminação): nos espaços livres em volta do carbono
     Object.keys(S.at).forEach(function (id) {
       if (!pos[id] || S.at[id].el === 'H') return;
@@ -293,13 +349,227 @@
     return pos;
   };
 
+  /* Adição: a disposição precede as setas. Usar somente o estado químico
+     atual (dupla, cargas, vizinhança), nunca os passos da literatura.
+     As espécies livres só sofrem rotação/translação; o substrato não muda. */
+  DM.regiaoAdicao=function(S,pos){
+    var Mc=M(),org=Mc.organico(S)||[],p=function(id){return pos[id];};
+    function centro(ids){return {x:ids.reduce(function(v,id){return v+p(id).x;},0)/ids.length,y:ids.reduce(function(v,id){return v+p(id).y;},0)/ids.length};}
+    var d=Mc.duplaCC(S);
+    if(d&&p(d.a)&&p(d.b)){
+      var q=centro([d.a,d.b]),dx=p(d.b).x-p(d.a).x,dy=p(d.b).y-p(d.a).y;
+      return {x:q.x,y:q.y,normal:Math.atan2(dy,dx)+Math.PI/2,tipo:'dupla',ids:[d.a,d.b]};
+    }
+    var positivos=org.filter(function(id){return p(id)&&Mc.carga(S,id)>0;});
+    if(!positivos.length)return null;
+    var id=positivos[0],cs=Mc.vizinhos(S,id).filter(function(v){return p(v)&&S.at[v].el==='C';});
+    if(/^(Br|Cl|I)$/.test(S.at[id].el)&&cs.length===2&&Mc.vizinhos(S,cs[0]).indexOf(cs[1])>=0){
+      var c=centro(cs);
+      return {x:c.x,y:c.y,tipo:'ponte',ids:cs,ponte:id,normal:Math.atan2(c.y-p(id).y,c.x-p(id).x)};
+    }
+    return {x:p(id).x,y:p(id).y,tipo:'carga',ids:[id]};
+  };
+  DM.pontosOcupadosAdicao=function(S,pos,ids){
+    var hi=DM.hImplicitos(S,pos),out=[];
+    ids.forEach(function(id){
+      if(!pos[id])return;
+      out.push({x:pos[id].x,y:pos[id].y,id:id});
+      (hi[id]||[]).forEach(function(h){out.push({x:h.x,y:h.y,id:id+'~h'});});
+    });
+    return out;
+  };
+  function distSegmento(q,a,b){
+    var dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy||1;
+    var t=Math.max(0,Math.min(1,((q.x-a.x)*dx+(q.y-a.y)*dy)/L));
+    return Math.hypot(q.x-a.x-t*dx,q.y-a.y-t*dy);
+  }
+  function custoCorredor(reg,alvo,obst){
+    // Reserva uma faixa livre a partir da região, não uma seta-resposta.
+    var c=0;obst.forEach(function(o){
+      if(Math.hypot(o.x-reg.x,o.y-reg.y)<.68)return;
+      var d=distSegmento(o,reg,alvo);
+      if(d<.66)c+=3*Math.pow(.66-d,2);
+    });return c;
+  }
+  /* Convenção editorial da adição: o esqueleto de carbonos é a referência
+     à esquerda, independente da carga ou do tamanho dos grupos incorporados.
+     Apenas componentes livres mudam de lugar; nenhum átomo é espelhado. */
+  DM.referenciaAdicao=function(S,pos){
+    var org=M().organico(S)||[],ids=org.filter(function(id){return pos[id]&&S.at[id].el==='C';});
+    if(!ids.length)return null;
+    var xs=ids.map(function(id){return pos[id].x;}),ys=ids.map(function(id){return pos[id].y;});
+    var min=Math.min.apply(null,xs),max=Math.max.apply(null,xs);
+    return {x:(min+max)/2,y:(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2,direita:max,ids:ids};
+  };
+  function centroComponenteAdicao(S,c,obter){
+    var pes=c.filter(function(id){return S.at[id].el!=='H';});
+    if(!pes.length)pes=c;
+    return pes.reduce(function(x,id){return x+obter(id).x/pes.length;},0);
+  }
+  /* O semiplano direito começa após o centro do esqueleto. Uma preferência
+     suave pela borda direita evita que uma espécie fique sobre o substrato;
+     a folga dos átomos e a aproximação anti continuam a decidir a diagonal. */
+  function custoLadoAdicao(ref,x,centro){
+    if(!ref)return 0;
+    return 90*Math.pow(Math.max(0,ref.x+.25-x),2)+90*Math.pow(Math.max(0,ref.x+.45-centro),2)+.9*Math.pow(Math.max(0,ref.direita+.35-centro),2);
+  }
+  DM.ladosAdicao=function(S,pos){
+    var Mc=M(),ref=DM.referenciaAdicao(S,pos),org=Mc.organico(S)||[];
+    if(!ref)return null;
+    return {centroCarbonico:ref.x,bordaCarbonica:ref.direita,componentes:Mc.componentes(S).filter(function(c){return c.every(function(id){return pos[id];})&&!c.some(function(id){return org.indexOf(id)>=0;});}).map(function(c){
+      var x=centroComponenteAdicao(S,c,function(id){return pos[id];});
+      return {ids:c.slice(),centro:x,delta:x-ref.x,direita:x>ref.x+.2};
+    })};
+  };
+  DM.organizarAdicao=function(S,pos,aspecto){
+    var Mc=M(),reg=DM.regiaoAdicao(S,pos),org=Mc.organico(S)||[],out={},ref=DM.referenciaAdicao(S,pos);
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    var comps=Mc.componentes(S).filter(function(c){return c.every(function(id){return out[id];})&&!c.some(function(id){return org.indexOf(id)>=0;});});
+    if(!ref||!comps.length)return {pos:out,comparacoes:[]};
+    // Também manter catalisador e espécies espectadoras à direita no produto.
+    if(!reg)reg={x:ref.direita,y:ref.y,tipo:'produto'};
+    aspecto=Math.max(.55,Math.min(2.2,aspecto||1.45));
+    function ancora(c){
+      // O H de um HX ou de um doador positivo pode ficar voltado à região
+      // da dupla. Todos os H equivalentes e ambos os carbonos seguem disponíveis.
+      var h=c.filter(function(id){return S.at[id].el==='H';});
+      if(reg.tipo==='dupla'&&h.length&&(c.length===2||c.some(function(id){return Mc.carga(S,id)>0;})))return h[0];
+      return c.filter(function(id){return S.at[id].el!=='H';})[0]||c[0];
+    }
+    function prioridade(c){
+      if(reg.tipo==='dupla')return c.some(function(id){return Mc.carga(S,id)>0;})?0:c.length===2?1:2;
+      return c.some(function(id){return Mc.carga(S,id)<0;})?0:1;
+    }
+    comps.sort(function(a,b){return prioridade(a)-prioridade(b)||a[0].localeCompare(b[0]);});
+    var fixos=DM.pontosOcupadosAdicao(S,out,org),reservas=[],comparacoes=[];
+    comps.forEach(function(c,idx){
+      var id=ancora(c),orig=out[id],loc=DM.pontosOcupadosAdicao(S,out,c),mov={};
+      c.forEach(function(k){mov[k]={x:out[k].x-orig.x,y:out[k].y-orig.y};});
+      function transforma(p,alvo,ang){var x=p.x-orig.x,y=p.y-orig.y;return {x:alvo.x+x*Math.cos(ang)-y*Math.sin(ang),y:alvo.y+x*Math.sin(ang)+y*Math.cos(ang)};}
+      function avalia(alvo,ang){
+        var pts=loc.map(function(p){return transforma(p,alvo,ang);}),custo=0,dist=Math.hypot(alvo.x-reg.x,alvo.y-reg.y);
+        pts.forEach(function(p){
+          fixos.forEach(function(q){var d=Math.hypot(p.x-q.x,p.y-q.y);if(d<1.05)custo+=24*Math.pow(1.05-d,2);});
+          reservas.forEach(function(r){var d=distSegmento(p,reg,r);if(d<.68)custo+=8*Math.pow(.68-d,2);});
+        });
+        var centro=centroComponenteAdicao(S,c,function(k){return transforma(out[k],alvo,ang);});
+        custo+=custoLadoAdicao(ref,alvo.x,centro);
+        // Aproximar a altura da fonte à região reativa sem sacrificar a folga.
+        custo+=.65*Math.pow(Math.max(0,Math.abs(alvo.y-reg.y)-.65),2);
+        if(reg.tipo!=='produto')custo+=custoCorredor(reg,alvo,fixos)*3;
+        // A aproximação anti ao halônio é uma disposição geométrica,
+        // sem decidir o carbono atacado.
+        if(reg.tipo==='ponte'&&idx===0){
+          var alinh=(alvo.x-reg.x)*Math.cos(reg.normal)+(alvo.y-reg.y)*Math.sin(reg.normal);
+          if(alinh<.7)custo+=8*Math.pow(.7-alinh,2);
+        }
+        if(reg.tipo==='dupla'&&idx===0){
+          var angAlvo=Math.atan2(alvo.y-reg.y,alvo.x-reg.x);
+          custo+=.8*(1-Math.abs(Math.cos(angAlvo-reg.normal)));
+        }
+        // Evitar que a própria espécie encubra a região de aproximação.
+        pts.forEach(function(p,i){
+          if(loc[i].id===id)return;
+          var d=distSegmento(p,reg,alvo);
+          if(d<.45&&Math.hypot(p.x-reg.x,p.y-reg.y)<dist-.2)custo+=4*Math.pow(.45-d,2);
+        });
+        var todos=fixos.concat(pts),xs=todos.map(function(p){return p.x;}),ys=todos.map(function(p){return p.y;});
+        var w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
+        custo+=.22*Math.max(w/aspecto,h)+.42*dist+.025*Math.hypot(alvo.x-orig.x,alvo.y-orig.y);
+        return {alvo:alvo,ang:ang,pts:pts,custo:custo,centro:centro,direita:alvo.x>=ref.x+.25&&centro>=ref.x+.45};
+      }
+      var inicial=avalia(orig,0),melhor=inicial,baseAng=Number.isFinite(reg.normal)?reg.normal:0;
+      // Candidatos em torno da região inteira. Sem espelhamento nem troca
+      // de átomos. Para as espécies secundárias, reservar espaço adicional.
+      var raios=idx===0?[1.65,2.0,2.4,2.9,3.5,4.2]:[1.95,2.4,2.9,3.5,4.2,5.2];
+      // Para cadeias longas, também explorar a faixa à direita da âncora.
+      var alcance=Math.max(0,ref.direita-reg.x);if(alcance>2)raios.push(alcance+1.5,alcance+2.3);
+      raios.forEach(function(r){
+        for(var i=0;i<12;i++){
+          var a=baseAng+i*Math.PI/6,alvo={x:reg.x+r*Math.cos(a),y:reg.y+r*Math.sin(a)};
+          // Não procurar candidatos automáticos do lado esquerdo.
+          if(alvo.x<ref.x+.25)continue;
+          for(var j=0;j<(c.length>1?6:1);j++){
+            var t=avalia(alvo,j*Math.PI/3);
+            if(t.direita&&t.custo<melhor.custo-1e-6)melhor=t;
+          }
+        }
+      });
+      c.forEach(function(k){out[k]=transforma(out[k],melhor.alvo,melhor.ang);});
+      fixos=fixos.concat(melhor.pts);reservas.push(melhor.alvo);
+      comparacoes.push({ids:c.slice(),antes:inicial.custo,depois:melhor.custo,deltaDireita:melhor.centro-ref.x,direita:melhor.direita,distancia:Math.hypot(melhor.alvo.x-reg.x,melhor.alvo.y-reg.y)});
+    });
+    return {pos:out,comparacoes:comparacoes};
+  };
+  /* Ponto de aproximação de um íon já selecionado pela física. A escolha
+     química continua a mesma; consideramos todos os átomos e H do entorno. */
+  DM.contatoAdicao=function(S,pos,ion,carregado,alvo,ocupados,anterior){
+    var reg=DM.regiaoAdicao(S,pos),pa=pos[alvo],pc=pos[carregado],ref=DM.referenciaAdicao(S,pos);
+    if(!reg||!pa||!pc)return anterior;
+    var ids=Object.keys(pos).filter(function(id){return ion.ids.indexOf(id)<0;});
+    var obst=DM.pontosOcupadosAdicao(S,pos,ids),loc=DM.pontosOcupadosAdicao(S,pos,ion.ids);
+    var centro=reg.tipo==='ponte'&&reg.ponte===alvo?reg:pa,anti=centro===reg;
+    function custo(q){
+      var d=Math.hypot(q.x-pa.x,q.y-pa.y);if(d>3.05)return Infinity;
+      var xcomp=centroComponenteAdicao(S,ion.ids,function(id){return {x:q.x+pos[id].x-pc.x};});
+      var score=custoCorredor(centro,q,obst)*3+.30*d+.12*Math.hypot(q.x-pc.x,q.y-pc.y)+custoLadoAdicao(ref,q.x,xcomp)+.5*Math.pow(Math.max(0,Math.abs(q.y-centro.y)-.65),2);
+      loc.forEach(function(p){
+        var x=q.x+p.x-pc.x,y=q.y+p.y-pc.y;
+        obst.concat(ocupados||[]).forEach(function(o){var r=Math.hypot(x-o.x,y-o.y);if(r<1.15)score+=25*Math.pow(1.15-r,2);});
+      });
+      if(anti){var a=(q.x-centro.x)*Math.cos(reg.normal)+(q.y-centro.y)*Math.sin(reg.normal);if(a<.8)score+=10*Math.pow(.8-a,2);}
+      return score;
+    }
+    var best={q:anterior,c:custo(anterior)},base=anti?reg.normal:Math.atan2(pc.y-pa.y,pc.x-pa.x);
+    [1.65,1.95,2.25].forEach(function(r){
+      for(var i=0;i<24;i++){var a=base+i*Math.PI/12,q={x:centro.x+r*Math.cos(a),y:centro.y+r*Math.sin(a)};
+        if(ref&&q.x<ref.x+.25)continue;
+        var c=custo(q);
+        if(c<best.c-1e-6)best={q:q,c:c};}
+    });
+    return best.q;
+  };
+
   /* ══ O DESENHO ═══════════════════════════════════════════════════
      desenhar(ctx, S, pos, area, P, o) → { T(id) na tela, encaixes: { pares, ligacoes, atomos } }
      o: { setas: [...], realce: { at: id } (a fonte escolhida no modo toque), fantasma: {de, x, y} (a seta sendo arrastada) } */
+  /* Compactação puramente visual: nesta fase, só água neutra livre.
+     Não altera S, pos nem os identificadores dos átomos. Sem usar gabarito. */
+  DM.aguasLivres=function(S){
+    var Mc=M();
+    return Mc.componentes(S).filter(function(c){
+      if(c.length!==3)return false;
+      var o=c.filter(function(id){return S.at[id].el==='O';});
+      if(o.length!==1||c.some(function(id){return Mc.carga(S,id)!==0||Mc.radical(S,id)||S.at[id].hImp;}))return false;
+      return c.filter(function(id){return id!==o[0];}).every(function(id){return S.at[id].el==='H'&&S.lig[Mc.chaveLig(o[0],id)]===2;});
+    }).map(function(c){return {id:c.filter(function(id){return S.at[id].el==='O';})[0],ids:c.slice()};}).sort(function(a,b){return a.id.localeCompare(b.id);});
+  };
+  DM.compactarAgua=function(S,pos,setas,expandidas){
+    var usados={},escolhidas=expandidas||[],ocultos={},grupos=[];
+    (setas||[]).forEach(function(s){[s.de,s.para].forEach(function(e){if(!e)return;(e.at?[e.at]:e.lig||[]).forEach(function(id){usados[id]=true;});});});
+    var aguas=DM.aguasLivres(S).filter(function(c){return c.ids.every(function(id){return pos[id]&&!usados[id];})&&escolhidas.indexOf(c.id)<0;});
+    if(!aguas.length)return {ocultos:ocultos,grupos:grupos};
+    aguas.forEach(function(c){c.ids.forEach(function(id){ocultos[id]=true;});});
+    var vis=Object.keys(pos).filter(function(id){return !ocultos[id];}).map(function(id){return pos[id];});
+    // Fórmula única em faixa livre sob a estrutura, sem acumular moléculas
+    // fora da área útil. O agrupamento guarda a identidade de cada água.
+    if(!vis.length)vis=[pos[aguas[0].id]];
+    var xs=vis.map(function(p){return p.x;}),ys=vis.map(function(p){return p.y;});
+    grupos.push({ids:aguas.map(function(c){return c.id;}),n:aguas.length,texto:(aguas.length>1?aguas.length+' ':'')+'H₂O',
+      x:(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2,y:Math.max.apply(null,ys)+1.65});
+    return {ocultos:ocultos,grupos:grupos};
+  };
+  DM.posVisiveis=function(pos,compactacao){
+    if(!compactacao||!compactacao.grupos.length)return pos;
+    var p={};Object.keys(pos).forEach(function(id){if(!compactacao.ocultos[id])p[id]=pos[id];});
+    compactacao.grupos.forEach(function(g,i){p['~grupo'+i]={x:g.x,y:g.y};});
+    return p;
+  };
   DM.desenhar = function (ctx, S, pos, area, P, o) {
-    o = o || {}; var Mc = M(), ids = Object.keys(S.at).filter(function (id) { return pos[id]; });
+    o = o || {}; var Mc = M(), comp=o.compactacao||{ocultos:{},grupos:[]},ids = Object.keys(S.at).filter(function (id) { return pos[id]&&!comp.ocultos[id]; });
     /* ESTRUTURAL COMPLETA: os H que não reagem (implícitos no sistema) também aparecem, nos maiores espaços livres */
-    var hImp = DM.hImplicitos(S, pos);                                 // a molécula inteira, desviando dos vizinhos
+    var hImp = DM.hImplicitos(S, pos);                                 // mesma geometria interna da molécula
+    Object.keys(comp.ocultos).forEach(function(id){delete hImp[id];});
     /* AS CUNHAS: o carbono sp3 (quatro ligações simples) em perspectiva, como nos livros — dois ligantes no
        plano (os pesados; no CH3 da ponta, também o H oposto), um para a FRENTE (cunha cheia) e um para TRÁS
        (tracejada), no espaço entre os do plano. O carbono da dupla e o carbocátion (sp2) ficam planos.
@@ -324,6 +594,7 @@
     });
     var xs = ids.map(function (id) { return pos[id].x; }), ys = ids.map(function (id) { return pos[id].y; });
     for (var hk in hImp) hImp[hk].forEach(function (q) { xs.push(q.x); ys.push(q.y); });
+    comp.grupos.forEach(function(g){xs.push(g.x);ys.push(g.y);});
     var esc, ox, oy;
     if (o.transform) { esc = o.transform.esc; ox = o.transform.ox; oy = o.transform.oy; }      // o mesmo enquadramento do antes e do depois
     else {
@@ -333,20 +604,32 @@
     }
     var T = function (id) { return { x: ox + pos[id].x * esc, y: oy + pos[id].y * esc }; };
     var rotulado = function () { return true; };                          // estrutural completa: todos os átomos com o símbolo
-    var fonte = Math.max(13, Math.min(22, esc * 0.3)), raio = fonte * 0.62;
-    var enc = { pares: [], ligacoes: [], atomos: [], cargas: [] };
+    // A densidade é uma propriedade do desenho, não das coordenadas químicas.
+    // Rótulos, pares e espaçamento entre traços duplos conservam a escala tipográfica.
+    var escFonte=o.transform&&Number.isFinite(o.transform.escFonte)?o.transform.escFonte:esc;
+    var fonte = Math.max(13, Math.min(22, escFonte * 0.3)), raio = fonte * 0.62;
+    var enc = { pares: [], ligacoes: [], atomos: [], cargas: [] }, obst=o.rotas?[]:null;
+    function rotulo(t,x,y,tam){
+      if(obst)obst.push({x:x,y:y,rx:Math.max(tam*.38,String(t).length*tam*.35)+3,ry:tam*.55+3,peso:5});
+    }
+    function segmento(a,b){
+      if(!obst)return;
+      var n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/5));
+      for(var j=0;j<=n;j++)obst.push({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n,rx:3.5,ry:3.5,peso:.45});
+    }
     ctx.save(); ctx.lineCap = 'round'; if (o.alpha != null) ctx.globalAlpha = o.alpha;
     // as ligações
     Object.keys(S.lig).forEach(function (k) {
-      var p = k.split('|'); if (!pos[p[0]] || !pos[p[1]]) return;
+      var p = k.split('|'); if (!pos[p[0]] || !pos[p[1]]||comp.ocultos[p[0]]||comp.ocultos[p[1]]) return;
       var a = T(p[0]), b = T(p[1]), ordem = S.lig[k] / 2, dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n, nx = -uy, ny = ux;
       var ra = rotulado(p[0]) ? raio : 0, rb = rotulado(p[1]) ? raio : 0;
       var a2 = { x: a.x + ux * ra, y: a.y + uy * ra }, b2 = { x: b.x - ux * rb, y: b.y - uy * rb };
       var cu = cunha[p[0] + '>' + p[1]] ? [cunha[p[0] + '>' + p[1]], a2, b2] : cunha[p[1] + '>' + p[0]] ? [cunha[p[1] + '>' + p[0]], b2, a2] : null;
+      segmento(a2,b2);
       if (cu && ordem === 1) { DM.cunha(ctx, cu[1], cu[2], cu[0], P.texto, Math.max(3.5, esc * 0.06)); var meio0 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; enc.ligacoes.push({ lig: [p[0], p[1]], x: meio0.x, y: meio0.y, ordem: ordem }); return; }
       ctx.strokeStyle = P.texto; ctx.lineWidth = Math.max(1.8, esc * 0.035);
       for (var i = 0; i < ordem; i++) {
-        var off = (i - (ordem - 1) / 2) * Math.max(5, esc * 0.09);
+        var off = (i - (ordem - 1) / 2) * Math.max(5, escFonte * 0.09);
         ctx.beginPath(); ctx.moveTo(a2.x + nx * off, a2.y + ny * off); ctx.lineTo(b2.x + nx * off, b2.y + ny * off); ctx.stroke();
       }
       var meio = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -362,9 +645,10 @@
       var p = T(id); hImp[id].forEach(function (q, k) {
         var t = { x: ox + q.x * esc, y: oy + q.y * esc }, dx = t.x - p.x, dy = t.y - p.y, n = Math.hypot(dx, dy) || 1;
         var ini = { x: p.x + dx / n * raio, y: p.y + dy / n * raio }, fim = { x: t.x - dx / n * rH, y: t.y - dy / n * rH }, tipo = cunha[id + '>h' + k];
+        segmento(ini,fim);
         if (tipo) DM.cunha(ctx, ini, fim, tipo, P.texto, Math.max(3.2, esc * 0.055));
         else { ctx.strokeStyle = P.texto; ctx.lineWidth = Math.max(1.4, esc * 0.028); ctx.beginPath(); ctx.moveTo(ini.x, ini.y); ctx.lineTo(fim.x, fim.y); ctx.stroke(); }
-        ctx.fillStyle = P.texto; ctx.font = '600 ' + fH.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('H', t.x, t.y + 0.5);
+        ctx.fillStyle = P.texto; ctx.font = '600 ' + fH.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('H', t.x, t.y + 0.5); rotulo('H',t.x,t.y+0.5,fH);
       });
     });
     // os átomos: rótulos, pares, cargas, radicais
@@ -374,7 +658,7 @@
         ctx.fillStyle = P.fundo; ctx.beginPath(); ctx.arc(p.x, p.y, raio, 0, Math.PI * 2); ctx.fill();
         var fAt = a.el === 'H' ? fonte * 0.88 : fonte;                     // todo H do mesmo tamanho (os que reagem e os outros)
         ctx.fillStyle = (P.elementos && P.elementos[a.el]) || P.texto; ctx.font = (a.el === 'H' ? '600 ' : '700 ') + fAt.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(a.el, p.x, p.y + 0.5);                                // os H já estão desenhados um a um
+        ctx.fillText(a.el, p.x, p.y + 0.5); rotulo(a.el,p.x,p.y+0.5,fAt);                                // os H já estão desenhados um a um
       }
       // os espaços livres: pares isolados, radical e carga, nos maiores vãos
       var ocupados = Mc.vizinhos(S, id).filter(function (v) { return pos[v]; }).map(function (v) { var t = T(v); return Math.atan2(t.y - p.y, t.x - p.x); }).concat((hImp[id] || []).map(function (q) { return q.ang; }));   // os H também ocupam
@@ -400,13 +684,25 @@
       }
       enc.atomos.push({ at: id, x: p.x, y: p.y, r: rotulado(id) ? raio : 9 });
     });
+    var gruposCompactos=[];
+    comp.grupos.forEach(function(g){
+      var x=ox+g.x*esc,y=oy+g.y*esc;
+      ctx.fillStyle=P.texto;ctx.font='600 '+fonte.toFixed(1)+'px system-ui, sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(g.texto,x,y);
+      rotulo(g.texto,x,y,fonte);
+      gruposCompactos.push({ids:g.ids.slice(),n:g.n,texto:g.texto,x:x,y:y,r:Math.max(22,g.texto.length*fonte*.34+8)});
+    });
     // o realce da fonte escolhida (modo toque)
     if (o.realce) { var pr = o.realce; ctx.strokeStyle = P.acento; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(pr.x, pr.y, 14, 0, Math.PI * 2); ctx.stroke(); }
     // as setas
     (o.setas || []).forEach(function (s) { DM.seta(ctx, s.x0, s.y0, s.x1, s.y1, s.n, s.cor || P.acento, s.lado || 1); });
     if (o.fantasma) { var f = o.fantasma; ctx.globalAlpha = 0.6; DM.seta(ctx, f.x0, f.y0, f.x1, f.y1, f.n, P.acento, 1); ctx.globalAlpha = 1; }
     ctx.restore();
-    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc };
+    if(obst){
+      enc.cargas.forEach(function(a){obst.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
+      enc.pares.forEach(function(a){obst.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
+    }
+    return { T: T, esc: esc, escFonte:escFonte, ox: ox, oy: oy, encaixes: enc, obstaculos:obst, gruposCompactos:gruposCompactos };
   };
   /* a cunha: cheia (para a FRENTE: estreita no carbono, larga no ligante) ou tracejada (para TRÁS) */
   DM.cunha = function (ctx, p, q, tipo, cor, larg) {
@@ -508,6 +804,17 @@
     var esc = Math.min(maxEsc || 120, (area.w - 2 * fp) / (maxX - minX), (area.h - 2 * fp) / (maxY - minY));
     return { esc: esc, ox: area.x + area.w / 2 - (minX + maxX) / 2 * esc, oy: area.y + area.h / 2 - (minY + maxY) / 2 * esc };
   };
+  /* Adição: encurtar a distância gráfica, sem encolher letras nem apertar
+     ligações duplas. Limite conservador para uma ligação C–H de ~0,70 unidade:
+     os dois raios tipográficos mais uma faixa de traço de 7 px.
+     Se a cena já é pequena, não aplicar redução adicional. */
+  DM.transformarDenso=function(tf,area){
+    var e=tf.esc;if(!Number.isFinite(e)||e<=0)return tf;
+    var fonte=Math.max(13,Math.min(22,e*.3));
+    var fator=Math.min(1,Math.max(.88,(1.24*fonte+7)/(.70*e)));
+    var cx=area.x+area.w/2,cy=area.y+area.h/2;
+    return {esc:e*fator,escFonte:e,ox:cx+(tf.ox-cx)*fator,oy:cy+(tf.oy-cy)*fator};
+  };
   /* as posições a meio caminho (s de 0 a 1) */
   DM.interpolar = function (pa, pb, s) { var out = {}; for (var id in pa) { var b = pb[id] || pa[id]; out[id] = { x: pa[id].x + (b.x - pa[id].x) * s, y: pa[id].y + (b.y - pa[id].y) * s }; } return out; };
   /* os ângulos livres: n itens nos maiores vãos entre as ligações, como os H */
@@ -525,22 +832,36 @@
      com sinal (o lado); a ponta segue a tangente do fim; um contorno da cor do fundo por baixo separa a seta
      das ligações que ela cruza. n = 2: ponta cheia (par de elétrons); n = 1: farpa (meia ponta, por fora).
      progresso (0–1): a seta cresce da fonte até a ponta (ao nascer). */
-  DM.controles = function (x0, y0, x1, y1, curva) {
+  DM.controles = function (x0, y0, x1, y1, curva, forma) {
     var dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, k = curva * 4 / 3;
-    return [{ x: x0, y: y0 }, { x: x0 + dx * 0.22 + nx * k, y: y0 + dy * 0.22 + ny * k }, { x: x1 - dx * 0.22 + nx * k, y: y1 - dy * 0.22 + ny * k }, { x: x1, y: y1 }];
+    var f=forma||[.22,.22,1,1];
+    return [{ x: x0, y: y0 }, { x: x0 + dx*f[0] + nx*k*f[2], y: y0 + dy*f[0] + ny*k*f[2] }, { x: x1 - dx*f[1] + nx*k*f[3], y: y1 - dy*f[1] + ny*k*f[3] }, { x: x1, y: y1 }];
   };
   var bez = function (c, t) { var u = 1 - t; return { x: u * u * u * c[0].x + 3 * u * u * t * c[1].x + 3 * u * t * t * c[2].x + t * t * t * c[3].x, y: u * u * u * c[0].y + 3 * u * u * t * c[1].y + 3 * u * t * t * c[2].y + t * t * t * c[3].y }; };
-  DM.seta = function (ctx, x0, y0, x1, y1, n, cor, curva, progresso, fundo) {
+  /* Subdividir o traçado sem alterar os quatro controles da cúbica.
+     O comprimento do polígono de controle limita o comprimento do arco.
+     A mesma amostragem serve ao canvas, SVG e à verificação final. */
+  DM.amostrarBezier=function(c,progresso,minimo,maximo){
+    var t=progresso==null?1:Math.max(0,Math.min(1,progresso)),L=0;
+    for(var i=1;i<c.length;i++)L+=Math.hypot(c[i].x-c[i-1].x,c[i].y-c[i-1].y);
+    var n=Math.min(maximo||192,Math.max(minimo||96,Math.ceil(L/2)));
+    // Para a seta que nasce, não calcular o trecho ainda invisível.
+    n=Math.max(1,Math.ceil(n*t));
+    var pts=[];for(var j=0;j<=n;j++)pts.push(bez(c,t*j/n));
+    return pts;
+  };
+  DM.seta = function (ctx, x0, y0, x1, y1, n, cor, curva, progresso, fundo, forma) {
     if (typeof curva !== 'number') curva = 30;
-    var c = DM.controles(x0, y0, x1, y1, curva), t1 = progresso == null ? 1 : Math.max(0.02, Math.min(1, progresso)), pts = [];
-    for (var i = 0; i <= 28; i++) pts.push(bez(c, t1 * i / 28));
-    var fim = pts[pts.length - 1], antes = pts[pts.length - 3] || pts[0], ang = Math.atan2(fim.y - antes.y, fim.x - antes.x);
+    var c = DM.controles(x0, y0, x1, y1, curva, forma), t1 = progresso == null ? 1 : Math.max(0.02, Math.min(1, progresso)), pts = [];
+    if(forma)pts=DM.amostrarBezier(c,t1,96,192);
+    else for (var i = 0; i <= 28; i++) pts.push(bez(c, t1 * i / 28));
+    var fim = pts[pts.length - 1], antes = t1>=.999?c[2]:(pts[pts.length - 3] || pts[0]), ang = Math.atan2(fim.y - antes.y, fim.x - antes.x);
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     var traco = function () { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (var k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y); ctx.stroke(); };
     if (fundo) { ctx.strokeStyle = fundo; ctx.lineWidth = 6.5; traco(); }
     ctx.strokeStyle = cor; ctx.lineWidth = 2.4; traco();
     if (t1 >= 0.999) {                                           // a ponta, alinhada com o fim da curva
-      var tam = 13, ab = 0.42, lado = curva >= 0 ? 1 : -1;
+      var tam = forma?Math.max(8,Math.min(13,Math.hypot(x1-x0,y1-y0)*.25)):13, ab = 0.42, lado = curva >= 0 ? 1 : -1;
       var b1 = { x: fim.x + Math.cos(ang + Math.PI - ab) * tam, y: fim.y + Math.sin(ang + Math.PI - ab) * tam };
       var b2 = { x: fim.x + Math.cos(ang + Math.PI + ab) * tam, y: fim.y + Math.sin(ang + Math.PI + ab) * tam };
       var mio = { x: fim.x + Math.cos(ang + Math.PI) * tam * 0.62, y: fim.y + Math.sin(ang + Math.PI) * tam * 0.62 };
@@ -551,7 +872,334 @@
     }
     ctx.restore();
   };
-  DM.pontoNaSeta = function (x0, y0, x1, y1, curva, u) { return bez(DM.controles(x0, y0, x1, y1, curva), Math.max(0, Math.min(1, u))); };
+  DM.pontoNaSeta = function (x0, y0, x1, y1, curva, u, forma) { return bez(DM.controles(x0, y0, x1, y1, curva, forma), Math.max(0, Math.min(1, u))); };
+  DM.rotaSeta = function(DM,q,original,obst){
+    var L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,sinal=original<0?-1:1,mag=Math.abs(original);
+    function pontos(curva){
+      return Array.from({length:41},function(_,i){return DM.pontoNaSeta(q.x0,q.y0,q.x1,q.y1,curva,i/40);});
+    }
+    function custo(pts){
+      var total=0;
+      pts.forEach(function(p,i){
+        if(i===0||i===pts.length-1)return;
+        obst.forEach(function(o){
+          // Só o contato local intencional com o encaixe da seta é permitido.
+          var r0=Math.hypot(o.x-q.x0,o.y-q.y0),r1=Math.hypot(o.x-q.x1,o.y-q.y1);
+          if((r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))return;
+          var d=Math.hypot((p.x-o.x)/o.rx,(p.y-o.y)/o.ry);
+          if(d<1.15)total+=o.peso*(1.15-d);
+        });
+      });
+      return total;
+    }
+    var ini=pontos(original),antes=custo(ini),melhor={curva:original,pontos:ini,custo:antes};
+    var limite=Math.max(mag,Math.min(110,L*.85+16));
+    var candidatos=[12,18,mag*.5,mag*.7,mag*.85,mag*1.15,mag*1.35,mag*1.6,mag*1.9,limite];
+    for(var j=12;j<=limite;j+=6)candidatos.push(j);
+    candidatos.forEach(function(v){
+      if(v<8||v>limite)return;
+      var curva=sinal*v,pts=pontos(curva),score=custo(pts);
+      // Evitar arcos enormes por uma melhora desprezível. Nunca piorar colisões.
+      if(score+Math.abs(v-mag)*.015<melhor.custo+Math.abs(melhor.curva-original)*.015-1e-7)
+        melhor={curva:curva,pontos:pts,custo:score};
+    });
+    melhor.antes=antes;
+    return melhor;
+  };
+  /* Curva editorial v2: controles independentes, mesmo lado escolhido
+     pelo aluno e mesmos encaixes. Ajustar as tangentes para sair do
+     par eletrônico para fora do átomo e chegar em direção ao alvo. */
+  DM.refinarRotaSeta=function(q,original,obst,dir){
+    var base=DM.rotaSeta(DM,q,original,obst),L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1;
+    var sinal=original<0?-1:1,melhor=null,limite=Math.max(Math.abs(original),Math.min(110,.85*L+16));
+    function angulo(ax,ay,bx,by){
+      var n=Math.hypot(ax,ay)*Math.hypot(bx,by);
+      return n?1-Math.max(-1,Math.min(1,(ax*bx+ay*by)/n)):0;
+    }
+    function avalia(curva,forma){
+      var c=DM.controles(q.x0,q.y0,q.x1,q.y1,curva,forma),pts=[],col=0,len=0;
+      for(var i=0;i<=40;i++){
+        var p=bez(c,i/40);pts.push(p);
+        if(i)len+=Math.hypot(p.x-pts[i-1].x,p.y-pts[i-1].y);
+        if(!i||i===40)continue;
+        obst.forEach(function(o){
+          var r0=Math.hypot(o.x-q.x0,o.y-q.y0),r1=Math.hypot(o.x-q.x1,o.y-q.y1);
+          if((r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))return;
+          var d=Math.hypot((p.x-o.x)/o.rx,(p.y-o.y)/o.ry);
+          if(d<1.15)col+=o.peso*(1.15-d);
+        });
+      }
+      if(col>base.antes+1e-7)return;
+      var t0={x:c[1].x-c[0].x,y:c[1].y-c[0].y},t1={x:c[3].x-c[2].x,y:c[3].y-c[2].y};
+      var saida=dir&&dir.saida?angulo(t0.x,t0.y,dir.saida.x,dir.saida.y):0;
+      var chegada=dir&&dir.chegada?angulo(t1.x,t1.y,dir.chegada.x,dir.chegada.y):0;
+      var score=col*5+saida*2.3+chegada*2.8+.028*Math.max(0,len-L)+.008*Math.abs(curva-original);
+      if(!melhor||score<melhor.score-1e-7)melhor={curva:curva,forma:forma.slice(),pontos:pts,custo:col,score:score,comprimento:len,saida:saida,chegada:chegada};
+    }
+    var padrao=[.22,.22,1,1];
+    avalia(original,padrao);avalia(base.curva,padrao);
+    // Controles assimétricos no mesmo semiplano. Não gerar laços.
+    var mags=[Math.abs(base.curva),Math.abs(original),Math.max(8,.18*L),Math.max(8,.32*L),Math.max(8,Math.abs(base.curva)*.65),Math.min(limite,Math.abs(base.curva)*1.25)];
+    mags.forEach(function(m){
+      if(m>limite||m<8)return;
+      [.22,.38].forEach(function(t){
+        [.25,.65,1,1.35].forEach(function(a){
+          [.25,.65,1,1.35].forEach(function(b){avalia(sinal*m,[t,.22,a,b]);});
+        });
+      });
+    });
+    if(!melhor)return Object.assign(base,{forma:padrao});
+    melhor.antes=base.antes;return melhor;
+  };
+  /* Roteamento v3. O sinal do gesto e seus encaixes são invariantes.
+     Candidatos têm tangentes independentes (avanço e afastamento),
+     com progressão monotônica sobre a corda para não gerar laços.
+     A colisão histórica de cada candidato não pode superar a original.
+     A pontuação nova considera folga, ponta, arqueamento e suavidade. */
+  DM.candidatosBezier=function(q,original,obst,dir,denso){
+    var base=DM.rotaSeta(DM,q,original,obst),L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,
+        dx=(q.x1-q.x0)/L,dy=(q.y1-q.y0)/L,sg=original<0?-1:1,
+        mag=Math.abs(original),lim=Math.max(mag,Math.min(110,.85*L+16)),todos=[],vistos={};
+    var origem={x:q.x0,y:q.y0},destino={x:q.x1,y:q.y1};
+    var obs=obst.map(function(o){return {o:o,r0:Math.hypot(o.x-q.x0,o.y-q.y0),r1:Math.hypot(o.x-q.x1,o.y-q.y1)};});
+    function ang(ax,ay,bx,by){
+      var n=Math.hypot(ax,ay)*Math.hypot(bx,by);
+      return n?1-Math.max(-1,Math.min(1,(ax*bx+ay*by)/n)):0;
+    }
+    function avalia(curva,forma){
+      if(!Number.isFinite(curva)||Math.sign(curva)!==sg||forma[0]<.10||forma[1]<.10||forma[0]+forma[1]>.92||forma[2]<.12||forma[3]<.12)return;
+      var chave=[curva].concat(forma).map(function(x){return x.toFixed(5);}).join('|');
+      if(vistos[chave])return;vistos[chave]=true;
+      var c=DM.controles(q.x0,q.y0,q.x1,q.y1,curva,forma),pts=[],col=0,folga=0,len=0,arqueamento=0,virada=0;
+      // Limite convexo da Bézier: obstáculos exteriores não a atingem.
+      var minX=Math.min.apply(null,c.map(function(p){return p.x;}))-24,maxX=Math.max.apply(null,c.map(function(p){return p.x;}))+24,
+          minY=Math.min.apply(null,c.map(function(p){return p.y;}))-24,maxY=Math.max.apply(null,c.map(function(p){return p.y;}))+24;
+      var perto=obs.filter(function(z){var o=z.o;return o.x+o.rx>=minX&&o.x-o.rx<=maxX&&o.y+o.ry>=minY&&o.y-o.ry<=maxY;});
+      function contato(p,z){
+        return (z.r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(z.r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14);
+      }
+      for(var i=0;i<=40;i++){
+        var p=bez(c,i/40);pts.push(p);
+        if(i)len+=Math.hypot(p.x-pts[i-1].x,p.y-pts[i-1].y);
+        arqueamento=Math.max(arqueamento,Math.abs((p.x-q.x0)*(-dy)+(p.y-q.y0)*dx));
+        if(i>=2){var A=pts[i-2],B=pts[i-1];virada+=ang(B.x-A.x,B.y-A.y,p.x-B.x,p.y-B.y);}
+        if(!i||i===40)continue;
+        for(var j=0;j<perto.length;j++){
+          var z=perto[j],o=z.o;if(contato(p,z))continue;
+          var xx=p.x-o.x,yy=p.y-o.y;
+          if(Math.abs(xx)>o.rx+5||Math.abs(yy)>o.ry+5){
+            // Ainda computar exatamente a métrica anterior para elipses grandes.
+            if(Math.abs(xx)>o.rx*1.15||Math.abs(yy)>o.ry*1.15)continue;
+          }
+          var e=Math.hypot(xx/o.rx,yy/o.ry);
+          if(e<1.15)col+=o.peso*(1.15-e);
+          var margem=Math.hypot(xx/(o.rx+3),yy/(o.ry+3));
+          if(margem<1.05)folga+=o.peso*Math.pow(1.05-margem,2);
+        }
+      }
+      if(col>base.antes+1e-6)return;
+      var t0={x:c[1].x-c[0].x,y:c[1].y-c[0].y},t1={x:c[3].x-c[2].x,y:c[3].y-c[2].y};
+      var saida=dir&&dir.saida?ang(t0.x,t0.y,dir.saida.x,dir.saida.y):0,
+          chegada=dir&&dir.chegada?ang(t1.x,t1.y,dir.chegada.x,dir.chegada.y):0;
+      // Mesma ponta do desenho; avaliar as duas bordas, inclusive a zona
+      // próxima do destino onde o eixo da curva sozinho não acusa colisão.
+      var theta=Math.atan2(t1.y,t1.x),tam=Math.max(8,Math.min(13,L*.25)),ponta=[];
+      [theta+Math.PI-.42,theta+Math.PI+.42].forEach(function(an){
+        var b={x:q.x1+tam*Math.cos(an),y:q.y1+tam*Math.sin(an)};
+        for(var j=1;j<=4;j++)ponta.push({x:q.x1+(b.x-q.x1)*j/4,y:q.y1+(b.y-q.y1)*j/4});
+      });
+      var colPonta=0;
+      ponta.forEach(function(p){perto.forEach(function(z){
+        var o=z.o;
+        // Permitir só o encaixe terminal, não a asa sobre outro símbolo.
+        if(z.r1<6||z.r0<6&&L<18)return;
+        var e=Math.hypot((p.x-o.x)/(o.rx+1),(p.y-o.y)/(o.ry+1));
+        if(e<1)colPonta+=o.peso*(1-e);
+      });});
+      var minArco=Math.min(14,Math.max(4,.15*L)),maxArco=Math.max(minArco+3,.58*L);
+      if(dir&&dir.ruptura)minArco=Math.min(14,Math.max(6,.24*L));
+      var arco=0.16*Math.pow(Math.max(0,minArco-arqueamento),2)+.025*Math.pow(Math.max(0,arqueamento-maxArco),2);
+      var score=col*6+folga*1.8+colPonta*2.6+saida*3+chegada*4+arco+.035*Math.max(0,len-L)+virada*1.4+.006*Math.abs(curva-original);
+      todos.push({curva:curva,forma:forma.slice(),pontos:pts,ponta:ponta,custo:col,antes:base.antes,score:score,comprimento:len,arqueamento:arqueamento,saida:saida,chegada:chegada,colPonta:colPonta,folga:folga});
+    }
+    var padrao=[.22,.22,1,1];
+    avalia(original,padrao);avalia(base.curva,padrao);
+    var mags=[Math.abs(base.curva),mag,Math.max(8,.22*L),Math.max(8,.40*L),Math.max(8,.65*Math.abs(base.curva)),Math.min(lim,Math.max(10,1.25*Math.abs(base.curva)))];
+    mags.forEach(function(mm){
+      if(mm>lim||mm<8)return;
+      // Cada tangente pode avançar e afastar-se independentemente.
+      [[.14,.18],[.38,.14],[.14,.38],[.32,.32],[.22,.22]].forEach(function(t){
+        [[.3,1],[1,.3],[.6,.6],[.6,1.25],[1.25,.6],[1,1],[1.35,1.35]].forEach(function(h){
+          avalia(sg*mm,[t[0],t[1],h[0],h[1]]);
+        });
+      });
+    });
+    // Refinamento local dos melhores controles sem sair do lado escolhido.
+    for(var passo=0;passo<2;passo++){
+      todos.sort(function(a,b){return a.score-b.score;});
+      todos.slice(0,3).forEach(function(r){
+        r.forma.forEach(function(_,k){
+          var delta=k<2?(passo?.045:.09):(passo?.12:.24);
+          [-1,1].forEach(function(s){var f=r.forma.slice();f[k]+=s*delta;if(f[k]<=1.8)avalia(r.curva,f);});
+        });
+        [-1,1].forEach(function(s){var mm=Math.abs(r.curva)*(1+s*(passo?.10:.20));if(mm>=8&&mm<=lim)avalia(sg*mm,r.forma);});
+      });
+    }
+    todos.sort(function(a,b){return a.score-b.score;});
+    // Manter alternativas geometricamente distintas, não apenas variações
+    // numéricas quase idênticas, para que o plano coletivo possa separá-las.
+    var pool=[];
+    todos.forEach(function(r){
+      if(pool.length>=12)return;
+      if(pool.every(function(b){
+        return [10,20,30].some(function(i){return Math.hypot(r.pontos[i].x-b.pontos[i].x,r.pontos[i].y-b.pontos[i].y)>3;});
+      }))pool.push(r);
+    });
+    if(!pool.length)pool.push(Object.assign(base,{forma:padrao,score:base.custo*6,ponta:[],arqueamento:Math.abs(base.curva),colPonta:0}));
+    if(denso){
+      // Busca inicial continua econômica; verificar apenas finalistas na
+      // resolução do traçado. Normalizar a soma para a mesma escala de 40
+      // segmentos, sem misturar métricas históricas de relatórios.
+      function detalhar(r){
+        var c=DM.controles(q.x0,q.y0,q.x1,q.y1,r.curva,r.forma),pts=DM.amostrarBezier(c,1,96,192),col=0,folga=0;
+        for(var i=1;i<pts.length-1;i++){
+          var p=pts[i];
+          for(var j=0;j<obs.length;j++){
+            var z=obs[j],o=z.o;
+            if((z.r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(z.r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))continue;
+            var xx=p.x-o.x,yy=p.y-o.y;
+            if(Math.abs(xx)>Math.max(o.rx*1.15,(o.rx+3)*1.05)||Math.abs(yy)>Math.max(o.ry*1.15,(o.ry+3)*1.05))continue;
+            var e=Math.hypot(xx/o.rx,yy/o.ry),margem=Math.hypot(xx/(o.rx+3),yy/(o.ry+3));
+            if(e<1.15)col+=o.peso*(1.15-e);
+            if(margem<1.05)folga+=o.peso*Math.pow(1.05-margem,2);
+          }
+        }
+        var escala=40/(pts.length-1);
+        return Object.assign({},r,{pontosFinos:pts,custoFino:col*escala,folgaFina:folga*escala});
+      }
+      var bruto=detalhar({curva:original,forma:padrao}),originalR=todos.find(function(r){return r.curva===original&&r.forma.every(function(x,i){return x===padrao[i];});});
+      if(originalR&&pool.indexOf(originalR)<0)pool.push(originalR);
+      var finos=pool.map(detalhar);
+      finos.forEach(function(r){
+        r.antesFino=bruto.custoFino;
+        // Reponderar com a medida fina, preservando o custo histórico.
+        r.score+=6*(r.custoFino-r.custo)+1.8*(r.folgaFina-(r.folga||0));
+      });
+      var livres=finos.filter(function(r){return r.custoFino<=bruto.custoFino+1e-6;});
+      pool=(livres.length?livres:finos).sort(function(a,b){return a.score-b.score;}).slice(0,12);
+    }
+    return pool;
+  };
+  /* Distância entre trajetórias inteiras, incluindo a ponta. As zonas de
+     um encaixe compartilhado são excluídas apenas junto daquele encaixe. */
+  DM.separacaoSetas=function(a,b){
+    if(!a||!b)return 0;
+    var densos=!!(a.pontosFinos&&b.pontosFinos),pa=a.pontosFinos||a.pontos,pb=b.pontosFinos||b.pontos,comuns=[];
+    [pa[0],pa[pa.length-1]].forEach(function(p){
+      [pb[0],pb[pb.length-1]].forEach(function(q){if(Math.hypot(p.x-q.x,p.y-q.y)<3)comuns.push(p);});
+    });
+    function junto(p){return comuns.some(function(q){return Math.hypot(p.x-q.x,p.y-q.y)<11;});}
+    function lado(a,b){
+      var ap=a.pontosFinos||a.pontos,bp=b.pontosFinos||b.pontos,passo=densos?2:2;
+      var pts=ap.filter(function(_,i){return i%passo===0||i===ap.length-1;}),c=0,normal=densos?21/pts.length:1;
+      function custoPonto(p){
+        if(junto(p))return;
+        var d=Infinity;
+        for(var j=0;j<bp.length-1;j+=passo)d=Math.min(d,distSegmento(p,bp[j],bp[Math.min(j+passo,bp.length-1)]));
+        (b.ponta||[]).forEach(function(q){d=Math.min(d,Math.hypot(p.x-q.x,p.y-q.y));});
+        return d<10?Math.pow((10-d)/10,2):0;
+      }
+      pts.forEach(function(p){c+=(custoPonto(p)||0)*normal;});
+      (a.ponta||[]).forEach(function(p){c+=custoPonto(p)||0;});
+      return c;
+    }
+    return lado(a,b)+lado(b,a);
+  };
+  DM.escolherPlanoBezier=function(pools){
+    var plano=pools.map(function(p){return p&&p[0];});
+    function custo(p){
+      var s=0;p.forEach(function(r,i){if(!r)return;s+=r.score;for(var j=0;j<i;j++)s+=14*DM.separacaoSetas(r,p[j]);});return s;
+    }
+    var antes=custo(plano),melhor=antes;
+    // Busca por coordenadas em ambas as ordens: não congelar a primeira seta
+    // e obrigar todas as outras a aceitarem seu corredor.
+    for(var rodada=0;rodada<3;rodada++){
+      var mudou=false;
+      for(var j=0;j<pools.length;j++){
+        var i=rodada%2?pools.length-1-j:j;if(!pools[i])continue;
+        var atual=plano[i],escolha=atual;
+        pools[i].forEach(function(r){plano[i]=r;var c=custo(plano);if(c<melhor-1e-7){melhor=c;escolha=r;}});
+        plano[i]=escolha;if(escolha!==atual)mudou=true;
+      }
+      if(!mudou&&rodada>0)break;
+    }
+    return {plano:plano,antes:antes,depois:melhor};
+  };
+  /* O desenho da bancada e o SVG usam a mesma geometria e o mesmo plano.
+     Não há pixels capturados, e as setas químicas não são modificadas. */
+  DM.encaixesDaSeta=function(s,enc,refinar){
+    if(s.de.at&&Number.isInteger(s.parEscolhido)){
+      var pares=enc.pares.filter(function(p){return p.at===s.de.at;});
+      if(pares[s.parEscolhido])return Object.assign({},enc,{pares:enc.pares.filter(function(p){return p.at!==s.de.at;}).concat(pares[s.parEscolhido])});
+    }
+    // Sem par explicitamente escolhido, usar o par que realmente aponta
+    // para o destino. Não alterar a origem de uma quebra de ligação.
+    if(refinar&&s.de.at&&!Number.isInteger(s.parEscolhido)){
+      var fonte=enc.atomos.filter(function(p){return p.at===s.de.at;})[0],alvo=s.para.at?enc.atomos.filter(function(p){return p.at===s.para.at;})[0]:null;
+      if(!alvo&&s.para.lig){
+        var a=enc.atomos.filter(function(p){return p.at===s.para.lig[0];})[0],b=enc.atomos.filter(function(p){return p.at===s.para.lig[1];})[0];
+        if(a&&b)alvo={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      }
+      if(fonte&&alvo){
+        var dx=alvo.x-fonte.x,dy=alvo.y-fonte.y,L=Math.hypot(dx,dy)||1;
+        var pares=enc.pares.filter(function(p){return p.at===s.de.at&&(s.n===1?!!p.radical:!p.radical);});
+        function nota(p){var x=p.x-fonte.x,y=p.y-fonte.y;return (x*dx+y*dy)/(Math.hypot(x,y)*L||1);}
+        pares.sort(function(a,b){return nota(b)-nota(a);});
+        if(pares.length)return Object.assign({},enc,{pares:enc.pares.filter(function(p){return p.at!==s.de.at;}).concat(pares[0])});
+      }
+    }
+    return enc;
+  };
+  DM.geometriaSetas=function(S,pos,escala,compactacao,escFonte){
+    var ctx={},noop=function(){};
+    ['save','restore','beginPath','closePath','moveTo','lineTo','arc','fill','stroke','fillText','setLineDash'].forEach(function(k){ctx[k]=noop;});
+    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,escFonte:escFonte,ox:0,oy:0},rotas:true,compactacao:compactacao});
+  };
+  DM.planejarSetas=function(geo,setas,resolver,refinar){
+    var obst=(geo.obstaculos||[]).slice();
+    var coletivo=refinar===3||refinar===4,pools=[];
+    var plano=setas.map(function(s){
+      var enc=DM.encaixesDaSeta(s,geo.encaixes,refinar),q=resolver(s,enc);
+      if(!q||q.ok===false){pools.push(null);return null;}
+      var L=Math.hypot(q.x1-q.x0,q.y1-q.y0),k=s.k;
+      if(k==null)k=.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,.32*L);
+      var original=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
+      // Filtrar obstáculos que nenhum arco candidato poderia alcançar.
+      var alcance=Math.max(110,Math.abs(original))+30;
+      var perto=obst.filter(function(o){return o.x>=Math.min(q.x0,q.x1)-alcance&&o.x<=Math.max(q.x0,q.x1)+alcance&&o.y>=Math.min(q.y0,q.y1)-alcance&&o.y<=Math.max(q.y0,q.y1)+alcance;});
+      var dir={};
+      if(refinar){
+        var fonte=s.de.at&&enc.atomos.find(function(p){return p.at===s.de.at;}),alvo=s.para.at&&enc.atomos.find(function(p){return p.at===s.para.at;});
+        if(fonte)dir.saida={x:q.x0-fonte.x,y:q.y0-fonte.y};
+        if(alvo)dir.chegada={x:alvo.x-q.x1,y:alvo.y-q.y1};
+      }
+      if(coletivo){
+        dir.ruptura=!!(s.de.lig&&s.para.at&&s.de.lig.indexOf(s.para.at)>=0);
+        var pool=DM.candidatosBezier(q,original,perto,dir,refinar===4);
+        pool.forEach(function(r){r.original=original;r.q=q;});
+        pools.push(pool);return pool[0];
+      }
+      var r=refinar?DM.refinarRotaSeta(q,original,perto,dir):DM.rotaSeta(DM,q,original,perto);
+      r.original=original;r.q=q;
+      r.pontos.slice(3,-3).forEach(function(p){obst.push({x:p.x,y:p.y,rx:4,ry:4,peso:refinar?3.5:1.2});});
+      return r;
+    });
+    if(coletivo){
+      var escolha=DM.escolherPlanoBezier(pools);
+      return escolha.plano;
+    }
+    return plano;
+  };
   /* o lado mais livre: dos dois lados possíveis, o que passa mais longe dos átomos (a curva não atravessa a molécula) */
   DM.ladoLivre = function (atomos, x0, y0, x1, y1, mag) {
     var folga = function (sinal) {

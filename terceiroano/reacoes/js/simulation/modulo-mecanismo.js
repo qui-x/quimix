@@ -47,7 +47,7 @@ class ModuloMecanismo {
   _montar() {
     var r = this.reacao, M = Q3.Mecanismo, DM = Q3.DesenhoMecanismo;
     this.mod = M.modelos[r.modelo](r.substrato, r.catalisadores ? this.cat : r.reagente);
-    this.k = 0; this.setas = []; this.fonteToque = null; this.msg = '';
+    this.k = 0; this.setas = []; this.fonteToque = null; this.msg = ''; this._aguasAbertas=[];
     if (this.mod.naoAvanca) {                                       // o ácido fraco: só o substrato, parado
       var S = M.vazio(); M.substrato(S, r.substrato, 'a'); this.mod.inicio = S; this.estado = 'naoAvanca';
     } else this.estado = this.mod.semSetas ? 'semSetas' : 'lab';
@@ -93,7 +93,24 @@ class ModuloMecanismo {
   /* as posições do começo numa disposição (guardadas até a reação mudar) */
   _iniciais(forma) {
     var c = this._ini || (this._ini = {}), k = String(forma);
-    return c[k] || (c[k] = Q3.DesenhoMecanismo.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false));
+    if(c[k])return c[k];
+    var DM=Q3.DesenhoMecanismo;
+    if(this.cfg.pref==='ad'){
+      // Não usar o alvo da literatura para orientar a bancada do aluno.
+      var p=DM.posicoesIniciais(this.mod.inicio,this.reacao.substrato,false,{eixoHorizontal:true});
+      // Meia-volta única, antes dos reagentes e das setas; sem espelhar.
+      p=DM.girarOrganico180(this.mod.inicio,p);
+      return c[k]=this._organizarAdicao(this.mod.inicio,p,forma);
+    }
+    return c[k]=DM.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false);
+  }
+  _organizarAdicao(S,pos,forma){
+    if(this.cfg.pref!=='ad')return pos;
+    var a=this._areaUlt,asp=forma?(a&&a.retrato?a.w/a.h:.7):1.45;
+    return Q3.DesenhoMecanismo.organizarAdicao(S,pos,asp).pos;
+  }
+  _posDepois(Sa,Sd,pos,forma){
+    return this._organizarAdicao(Sd,Q3.DesenhoMecanismo.posicoesDepois(Sa,Sd,pos,this._embaixo(forma)),forma);
   }
   /* o jeito embaixo, com a forma da área: o arrumar põe o que sai onde a cena fica mais compacta nela */
   _embaixo(forma) { var a = this._areaUlt; return forma ? { aspecto: a && a.retrato ? a.w / a.h : 0.7 } : false; }
@@ -117,7 +134,7 @@ class ModuloMecanismo {
     for (var id in ini) copia[id] = { x: ini[id].x, y: ini[id].y };   // a atração dos íons mexe nas posições da cena; as guardadas ficam intactas
     this.forma = forma; this._tf = null; this._aspDisp = forma && a && a.retrato ? a.w / a.h : null;   // a forma da área para a qual a cena foi arrumada
     this.pos = [copia];
-    (this.mod.passos || []).forEach(function (p, i) { self.pos.push(DM.posicoesDepois(p.antes, p.depois, self.pos[i], self._embaixo(forma))); });
+    (this.mod.passos || []).forEach(function (p, i) { self.pos.push(self._posDepois(p.antes,p.depois,self.pos[i],forma)); });
   }
   /* a área mudou de forma (o aparelho girou): a reação é redisposta inteira — a literatura e os passos já aplicados
      (as setas desenhadas e não aplicadas continuam: elas apontam para átomos, não para lugares). Embaixo, também
@@ -131,7 +148,7 @@ class ModuloMecanismo {
     if (outraProporcao && this._ini) delete this._ini[String(f)];
     var DM = Q3.DesenhoMecanismo, h = this.hist;
     this._dispor(f);
-    if (h && h.length) { h[0].pos = this.pos[0]; for (var i = 1; i < h.length; i++) h[i].pos = DM.posicoesDepois(h[i - 1].S, h[i].S, h[i - 1].pos, this._embaixo(f)); }
+    if (h && h.length) { h[0].pos = this.pos[0]; for (var i = 1; i < h.length; i++) h[i].pos = this._posDepois(h[i-1].S,h[i].S,h[i-1].pos,f); }
     this.fonteToque = null;
   }
   _passo() { return this.mod && this.mod.passos ? this.mod.passos[this.k] : null; }
@@ -204,7 +221,13 @@ class ModuloMecanismo {
       var T = this._geo.T, ta = T(de.lig[0]), tb = T(de.lig[1]), ty = T(para.at);
       de.lado = Math.hypot(ta.x - ty.x, ta.y - ty.y) <= Math.hypot(tb.x - ty.x, tb.y - ty.y) ? de.lig[0] : de.lig[1];
     }
-    this.setas.push({ n: this.n, de: de, para: para, k: k, nasce: performance.now() });
+    var seta={ n: this.n, de: de, para: para, k: k, nasce: performance.now() };
+    if(this.cfg.pref==='ad'&&de.at&&this._geo){
+      var f=fonte.viaCarga||fonte,pares=this._geo.encaixes.pares.filter(function(p){return p.at===de.at;});
+      var i=pares.findIndex(function(p){return p===f||(p.x===f.x&&p.y===f.y&&!!p.radical===!!f.radical);});
+      if(i>=0)seta.parEscolhido=i;
+    }
+    this.setas.push(seta);
     this.msg = '';
     announce('Seta ' + this.setas.length + ': ' + this._descSeta(this.setas[this.setas.length - 1]) + '.');
     this._sync(); return true;
@@ -290,6 +313,10 @@ class ModuloMecanismo {
   tocar(x, y) {                                                     // o modo por toque: fonte, depois destino
     if (this._toqueUsado) { this._toqueUsado = false; return true; }
     if (!this._podeDesenhar()) return false;
+    if(!this.fonteToque&&this.cfg.pref==='ad'&&this._geo){
+      var grupo=(this._geo.gruposCompactos||[]).filter(function(g){return Math.abs(x-g.x)<=g.r&&Math.abs(y-g.y)<=20;})[0];
+      if(grupo){var atual=this._aguasAbertas||[];this._aguasAbertas=atual.concat(grupo.ids.filter(function(id){return atual.indexOf(id)<0;}));this._tf=null;this._cacheRotas=null;this._sync();return true;}
+    }
     if (!this.fonteToque) {
       this.toqueMode = true; var f = this._fonteEm(x, y); this.toqueMode = false;
       if (f) { this.fonteToque = f; announce(f.eletrofilo ? 'Íon escolhido: o ' + this._nomeAt(f.at) + '⁺. Toque nos elétrons que vão atacá-lo.' : 'Fonte escolhida: ' + (f.lig ? 'a ligação' : 'o par de ' + this._nomeAt(f.at)) + '. Toque no destino.'); return true; }
@@ -333,8 +360,10 @@ class ModuloMecanismo {
       var dd = difA(a, chegada); if (dd < melhor) { melhor = dd; ang = a; }
     }
     if (ang == null) ang = DM.angulosLivres(ocup, 1)[0];
-    tomados.push({ x: pa.x + Math.cos(ang) * dc, y: pa.y + Math.sin(ang) * dc });
-    return { at: alvoAt, de: carregado, x: pa.x + Math.cos(ang) * dc, y: pa.y + Math.sin(ang) * dc };
+    var ponto={x:pa.x+Math.cos(ang)*dc,y:pa.y+Math.sin(ang)*dc};
+    if(this.cfg.pref==='ad')ponto=DM.contatoAdicao(S,pos,ion,carregado,alvoAt,tomados,ponto);
+    tomados.push(ponto);
+    return {at:alvoAt,de:carregado,x:ponto.x,y:ponto.y};
   }
   atualizar() {
     /* A ATRAÇÃO COMO CAMINHO (não só forças, que prendem o íon em bolsões): cada íon livre vai até o ponto de
@@ -342,6 +371,9 @@ class ModuloMecanismo {
        vai direto; átomos no caminho: CONTORNA a molécula por fora, numa órbita, até o caminho reto se abrir.
        Rápido no começo, devagar ao chegar. Nada reage sozinho: a atração só aproxima. */
     if (!this.ativo || this.estado !== 'lab' || this.lit || this.anim || !this.hist.length) { this._tFis = null; return; }
+    // A cena que recebeu uma seta é a cena que será registrada. Não deixar
+    // a atração deslocar automaticamente a espécie durante a escolha.
+    if(this.cfg.pref==='ad'&&(this.setas.length||this.arr||this.fonteToque||this.mov)){this._tFis=null;this._atracoes=[];return;}
     var M = Q3.Mecanismo, DM = Q3.DesenhoMecanismo, topo = this.hist[this.hist.length - 1], S = topo.S, pos = topo.pos, self = this;
     var agora = performance.now(), dt = this._tFis ? Math.min(0.15, (agora - this._tFis) / 1000) : 0.016; this._tFis = agora;
     var ions = this._ionsLivres(S); this._atracoes = []; if (!ions.length) return;
@@ -380,6 +412,47 @@ class ModuloMecanismo {
 
 
 
+  /* Plano gráfico comum: calculado na escala real da bancada, com cache
+     de uma única cena. A escala é registrada para reproduzir o desenho. */
+  _escalaRotas() {
+    var e=this._geo&&this._geo.esc;
+    return Number.isFinite(e)&&e>0&&e<=200?e:64;
+  }
+  _escalaFonteRotas(){
+    var e=this._geo&&this._geo.escFonte;return Number.isFinite(e)&&e>0&&e<=200?e:this._escalaRotas();
+  }
+  _transformarCena(posicoes,area){
+    var DM=Q3.DesenhoMecanismo,tf=DM.transformar(posicoes,area,120,area.folga);
+    return this.cfg.pref==='ad'?DM.transformarDenso(tf,area):tf;
+  }
+  _compactacao(S,pos,setas,abertas){
+    if(this.cfg.pref!=='ad')return null;
+    return Q3.DesenhoMecanismo.compactarAgua(S,pos,setas,abertas||this._aguasAbertas||[]);
+  }
+  _alternarAgua(id){
+    if(this.cfg.pref!=='ad'||this.estado!=='lab'||this.lit||this.anim||this.arr||this.mov||this.fonteToque)return false;
+    var S=this._cena().S,DM=Q3.DesenhoMecanismo,aguas=DM.aguasLivres(S),abertas=this._aguasAbertas||[];
+    var livres=DM.compactarAgua(S,this._cena().pos,this.setas,[]).grupos;
+    var alternaveis=livres.length?livres[0].ids:[];
+    if(id==='todas'){
+      if(!alternaveis.length)return false;
+      this._aguasAbertas=alternaveis.every(function(k){return abertas.indexOf(k)>=0;})?[]:alternaveis.slice();
+    }else{
+      if(!aguas.some(function(x){return x.id===id;})||alternaveis.indexOf(id)<0)return false;
+      this._aguasAbertas=abertas.indexOf(id)>=0?abertas.filter(function(k){return k!==id;}):abertas.concat(id);
+    }
+    this._tf=null;this._cacheRotas=null;this._sync();return true;
+  }
+  _planoSetas(S,pos,setas,escala,abertas,escFonte) {
+    if(this.cfg.pref!=='ad'||!setas.length)return null;
+    var DM=Q3.DesenhoMecanismo,self=this;
+    // Não depende do relatório, do tema, nem da origem de pixels.
+    escFonte=escFonte||this._escalaFonteRotas();
+    var comp=this._compactacao(S,pos,setas,abertas),chave=JSON.stringify([S,pos,escala,escFonte,comp,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
+    if(this._cacheRotas&&this._cacheRotas.chave===chave)return this._cacheRotas.plano;
+    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);},4);
+    this._cacheRotas={chave:chave,plano:plano};return plano;
+  }
   /* ══ A CENA ═══════════════════════════════════════════════════ */
   desenhar(ctx, W, H) {
     this.atualizar();                                               // a física dos íons a CADA QUADRO (o relógio é dela)
@@ -387,12 +460,13 @@ class ModuloMecanismo {
     var area = this._area(W, H); this._orientar(area);               // a disposição segue a forma da área
     var P = Q3.Desenho.paleta(), c = this._cena(), self = this;
     var DM0 = Q3.DesenhoMecanismo;
-    if (this.anim) { this._desenharAnimacao(ctx, P, DM0.transformar([this.anim.posA, this.anim.posB, this.hist[0].pos], area, 120, area.folga)); return; }
-    var chaveTf = this.hist.length + '|' + (this.lit ? 'lit' + this.lit.k : '') + '|' + Math.round(area.w) + 'x' + Math.round(area.h);
+    if (this.anim) { this._desenharAnimacao(ctx, P, this._transformarCena([this.anim.posA, this.anim.posB, this.hist[0].pos],area)); return; }
+    var compactacao=this.estado==='lab'&&!this.lit?this._compactacao(c.S,c.pos,this.setas):null;
+    var chaveTf = (compactacao?JSON.stringify(compactacao.grupos.map(function(g){return g.ids;})):'')+'|'+this.hist.length + '|' + (this.lit ? 'lit' + this.lit.k : '') + '|' + Math.round(area.w) + 'x' + Math.round(area.h);
     if (this._tf && this._tf.chave !== chaveTf) this._tf = null;
-    var tf = this.estado === 'lab' || this.lit ? (this._tf ? this._tf.tf : (this._tf = { chave: chaveTf, tf: DM0.transformar([this.hist[0].pos, c.pos], area, 120, area.folga) }).tf) : null;   // FIXO por passo: os íons se movem sem a cena respirar
+    var tf = this.estado === 'lab' || this.lit ? (this._tf ? this._tf.tf : (this._tf = { chave: chaveTf, tf: this._transformarCena(compactacao?[DM0.posVisiveis(c.pos,compactacao)]:[this.hist[0].pos, c.pos],area) }).tf) : (this.cfg.pref==='ad'?this._transformarCena([c.pos],area):null);   // FIXO por passo: os íons se movem sem a cena respirar
     // primeiro o desenho (para os encaixes), depois as setas sobre ele
-    var geo = DM0.desenhar(ctx, c.S, c.pos, area, P, { transform: tf });
+    var geo = DM0.desenhar(ctx, c.S, c.pos, area, P, { transform: tf, compactacao:compactacao });
     this._geo = geo;
     var DM = Q3.DesenhoMecanismo, agora = performance.now(), fundo = P.fundo;
     if (this.estado === 'lab' && !this.lit && this._atracoes && geo.T) this._atracoes.forEach(function (a) {   // a ATRAÇÃO: pontilhado entre as cargas opostas
@@ -406,10 +480,12 @@ class ModuloMecanismo {
         ctx.save(); ctx.setLineDash([5, 4]); ctx.globalAlpha = 0.85; Q3.DesenhoMecanismo.seta(ctx, q.x0, q.y0, q.x1, q.y1, 1, P.acento, -0.32 * Math.max(30, L), 1, P.fundo); ctx.restore();
       }); } catch (e) {}
     }
-    if (this.estado === 'lab' && !this.lit) this.setas.forEach(function (s) {
-      var q = self._pontos(s, geo.encaixes); if (!q) return;
+    var plano=this.estado==='lab'&&!this.lit?this._planoSetas(c.S,c.pos,this.setas,geo.esc):null;
+    if (this.estado === 'lab' && !this.lit) this.setas.forEach(function (s,i) {
+      var rota=plano&&plano[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geo.encaixes,true):geo.encaixes); if (!q) return;
       var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k || 0.32) * L);
-      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), fundo);   // nasce crescendo
+      if(rota)curva=rota.curva;
+      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), rota?null:fundo,rota&&rota.forma);   // nasce crescendo
     });
     if (this.arr && this.arr.moveu && this.arr.fonte.eletrofilo) {   // LEVANDO O ÍON: tracejado até o dedo; com destino, a seta certa (dos elétrons ao íon)
       var aE = this.arr; ctx.save();
@@ -436,6 +512,7 @@ class ModuloMecanismo {
   _animar(o) {                                                     // o: { antes, depois, posA, posB, setas, uma (uma seta por vez), espera (ms parados antes), aoFim }
     var menos = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // durante a espera, o relógio da animação ainda não começou: a cena mostra o "antes" com as setas, parada
+    if(this.cfg.pref==='ad'){o.escalaRotas=this._escalaRotas();o.escalaFonte=this._escalaFonteRotas();o.aguasAbertas=(this._aguasAbertas||[]).slice();o.compactacaoA=this._compactacao(o.antes,o.posA,o.setas,o.aguasAbertas);o.compactacaoB=this._compactacao(o.depois,o.posB,[],[]);o.planoRotas=this._planoSetas(o.antes,o.posA,o.setas,o.escalaRotas,o.aguasAbertas,o.escalaFonte);}
     this.anim = Object.assign({}, o, { setas: o.setas.map(function (x) { return Object.assign({}, x); }), t0: performance.now() + (o.espera || 0), lento: menos ? 0.3 : 1 });
     this._sync();
   }
@@ -453,19 +530,20 @@ class ModuloMecanismo {
     var t = dt < d.A ? 0 : Math.min(1, (dt - d.A) / d.B), sM = suave((t - 0.3) / 0.7);
     var pos = DM.interpolar(posA, posB, sM);
     // o antes (some) e o depois (aparece), nas mesmas posições a meio caminho
-    var geoA = DM.desenhar(ctx, p.antes, dt < d.A ? posA : pos, area, P, { transform: tf, alpha: 1 - sM });
-    if (sM > 0) DM.desenhar(ctx, p.depois, pos, area, P, { transform: tf, alpha: sM });
+    var geoA = DM.desenhar(ctx, p.antes, dt < d.A ? posA : pos, area, P, { transform: tf, alpha: 1 - sM, compactacao:a.compactacaoA });
+    if (sM > 0) DM.desenhar(ctx, p.depois, pos, area, P, { transform: tf, alpha: sM, compactacao:a.compactacaoB });
     if (dt < d.A || t < 0.65) {
-      if (!a.enc) a.enc = DM.desenhar(ctx, p.antes, posA, area, P, { transform: tf, alpha: 0 }).encaixes;   // os encaixes do "antes" intacto (invisível), guardados no 1º quadro
+      if (!a.enc) a.enc = DM.desenhar(ctx, p.antes, posA, area, P, { transform: tf, alpha: 0, compactacao:a.compactacaoA }).encaixes;   // os encaixes do "antes" intacto (invisível), guardados no 1º quadro
       var geoSetas = { encaixes: a.enc };
       a.setas.forEach(function (s, i) {
-        var q = self._pontos(s, geoSetas.encaixes); if (!q) return;
-        if (s.k == null) s.k = 0.32 * DM.ladoLivre(geoSetas.encaixes.atomos, q.x0, q.y0, q.x1, q.y1, 0.32 * Math.hypot(q.x1 - q.x0, q.y1 - q.y0));
+        var rota=a.planoRotas&&a.planoRotas[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geoSetas.encaixes,true):geoSetas.encaixes); if (!q) return;
+        if (!rota&&s.k == null) s.k = 0.32 * DM.ladoLivre(geoSetas.encaixes.atomos, q.x0, q.y0, q.x1, q.y1, 0.32 * Math.hypot(q.x1 - q.x0, q.y1 - q.y0));
         var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k) * L);
+        if(rota)curva=rota.curva*tf.esc/a.escalaRotas;
         var prog = a.uma ? Math.max(0, Math.min(1, (dt - i * 0.5 * a.lento) / (0.45 * a.lento))) : 1;
-        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, fundo); ctx.restore();   // as completadas, tracejadas
+        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, rota?null:fundo,rota&&rota.forma); ctx.restore();   // as completadas, tracejadas
         if (t > 0) {                                                // os elétrons andam pela seta
-          var u = suave(t / 0.5), e = DM.pontoNaSeta(q.x0, q.y0, q.x1, q.y1, curva, u), dx = q.x1 - q.x0, dy = q.y1 - q.y0, n = Math.hypot(dx, dy) || 1;
+          var u = suave(t / 0.5), e = DM.pontoNaSeta(q.x0, q.y0, q.x1, q.y1, curva, u,rota&&rota.forma), dx = q.x1 - q.x0, dy = q.y1 - q.y0, n = Math.hypot(dx, dy) || 1;
           ctx.save(); ctx.fillStyle = P.acento; ctx.globalAlpha = 1 - suave((t - 0.5) / 0.15);
           (s.n === 1 ? [0] : [-1, 1]).forEach(function (k) { ctx.beginPath(); ctx.arc(e.x + (-dy / n) * k * 4.5, e.y + (dx / n) * k * 4.5, 3.6, 0, Math.PI * 2); ctx.fill(); });
           ctx.restore();
@@ -509,6 +587,7 @@ class ModuloMecanismo {
   /* ══ AS AÇÕES DO LABORATÓRIO ══════════════════════════════════ */
   acao(nome) {
     var pre = this.cfg.pref + '-', self = this, M = Q3.Mecanismo, DM = Q3.DesenhoMecanismo;
+    if(nome.indexOf(pre+'agua:')===0)return this._alternarAgua(nome.slice((pre+'agua:').length));
     if (nome.indexOf(pre + 'lib:') === 0) return this.carregar(nome.slice(pre.length + 4));
     if (nome.indexOf(pre + 'cat:') === 0) { this.cat = nome.slice(pre.length + 4); this._montar(); announce('Catalisador: ' + M.CATALISADORES[this.cat].nome + '.'); this._sync(); return true; }
     if (nome === pre + 'seta1') { this.n = 1; this._sync(); announce('Farpa: move um elétron (radicais).'); return true; }
@@ -524,7 +603,7 @@ class ModuloMecanismo {
     if (nome === pre + 'limpar-geradas') { var eraGerada = this.reacao && this.reacao.gerada; this.geradas = []; this.con.msg = ''; if (eraGerada) this.carregar(this.cfg.biblioteca[0].id); this._sync(); announce('As reações geradas foram apagadas.'); return true; }
     if (nome === pre + 'pular') { if (!this.anim) return false; var a = this.anim; this.anim = null; if (a.aoFim) a.aoFim.call(this); this._sync(); return true; }
     if (nome === pre + 'voltar') {                                  // desfaz o último passo aplicado
-      if (this.hist.length < 2 || this.anim) return false; this.hist.pop(); this.setas = []; this.msg = '';
+      if (this.hist.length < 2 || this.anim) return false; this.hist.pop(); this.setas = []; this.msg = ''; if(this.cfg.pref==='ad')this._aguasAbertas=[];
       announce('Voltou ao passo ' + (this.hist.length - 1) + '.'); this._sync(); return true;
     }
     if (nome === pre + 'recomecar') { this.nota = ''; this._montar(); this._sync(); announce('O experimento recomeçou dos reagentes.'); return true; }
@@ -548,7 +627,7 @@ class ModuloMecanismo {
     if (!r.ok) { this.msg = 'Não acontece: ' + r.erro + '.'; announce(this.msg); this._sync(); return false; }
     if (M.iguais(r.S, topo.S)) { this.msg = 'Nada muda na estrutura.'; this._sync(); return false; }
     var veto = this._veto(topo, r); if (veto) { this.msg = veto; announce(this.msg); this._sync(); return false; }   // o que a química permite, mas as condições não (a faísca)
-    var posB = DM.posicoesDepois(topo.S, r.S, topo.pos, this._embaixo(this.forma)), desc = this._descrever(topo.S, r.S), setas = comp.setas; this.nota = '';
+    var posB = this._posDepois(topo.S,r.S,topo.pos,this.forma), desc = this._descrever(topo.S, r.S), setas = comp.setas; this.nota = '';
     if (comp.adicionadas.length) { var tf = comp.adicionadas.length === 1 ? '1 farpa completada' : comp.adicionadas.length + ' farpas completadas'; desc.linhas.unshift([tf]); desc.itens.unshift(tf); }   // as tracejadas
     this.msg = ''; this.setas = [];
     /* NO CELULAR o botão mora na gaveta de baixo, que cobre a cena: ela se recolhe, e as setas começam 2 s depois —
@@ -558,6 +637,7 @@ class ModuloMecanismo {
     if (espera) announce('A gaveta se recolheu. As setas começam em 2 segundos.');
     this._animar({ antes: topo.S, depois: r.S, posA: topo.pos, posB: posB, setas: setas, uma: false, espera: espera, aoFim: function () {
       this.hist.push({ S: r.S, pos: posB, desc: desc });
+      if(this.cfg.pref==='ad')this._aguasAbertas=[];
       announce('Passo ' + (this.hist.length - 1) + ': ' + desc.itens.join('; ') + '.' + (desc.estavel ? ' Estado estável.' : ''));
     } });
     return true;
@@ -656,6 +736,14 @@ class ModuloMecanismo {
       h += '<div class="action-row">' + btn('lit-sair', 'Voltar ao meu experimento') + '</div>';
     } else {
       h += this._topoLabHtml();
+      if(this.cfg.pref==='ad'&&!this.anim){
+        var aguas=Q3.DesenhoMecanismo.aguasLivres(topo.S),abertas=this._aguasAbertas||[],livres=Q3.DesenhoMecanismo.compactarAgua(topo.S,topo.pos,this.setas,[]).grupos,ids=livres.length?livres[0].ids:[];
+        if(aguas.length){
+          h+='<p class="bi-secao">Representação dos reagentes</p><div class="bg-grupo sr-coluna">'+aguas.map(function(g,i){return btn('agua:'+g.id,(abertas.indexOf(g.id)>=0?'Compactar ':'Expandir ')+'H₂O '+(i+1),'',ids.indexOf(g.id)<0);}).join('');
+          if(ids.length>1)h+=btn('agua:todas',ids.every(function(id){return abertas.indexOf(id)>=0;})?'Compactar águas':'Expandir águas');
+          h+='</div><p class="hint-text">Toque em H₂O na bancada para expandir. Espécies com setas ficam expandidas.</p>';
+        }
+      }
       // ── SETAS
       h += '<p class="bi-secao' + (this._topoLabHtml() ? '' : ' bi-secao--primeira') + '">Setas</p>';
       h += '<div class="bg-grupo">' + esc('seta2', 'Seta curva (par)', this.n === 2) + esc('seta1', 'Farpa (um elétron)', this.n === 1) + '</div>';
