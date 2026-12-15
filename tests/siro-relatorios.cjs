@@ -366,3 +366,20 @@ test('SIRO: Bézier v3 mantém as escolhas, pontas e arco, otimizando setas simu
   assert.ok(DM.separacaoSetas(plano.plano[0],plano.plano[1])>=0);
   assert.equal(JSON.stringify(plano),JSON.stringify(DM.escolherPlanoBezier(pools)));
 });
+
+test('SIRO: amostragem fina adaptativa da Bézier preserva os controles e os extremos',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const q={x0:100,y0:5,x1:0,y1:0},c=DM.controles(100,5,0,0,-25,[.22,.22,1,1]);
+  const pts=DM.amostrarBezier(c,1,96,192);
+  assert.ok(pts.length>=97&&pts.length<=193);
+  assert.equal(pts[0].x,100);assert.equal(pts[0].y,5);
+  assert.equal(pts.at(-1).x,0);assert.equal(pts.at(-1).y,0);
+  const longa=DM.amostrarBezier(DM.controles(1000,0,0,0,-80,[.22,.22,1,1]),1,96,192);
+  assert.equal(longa.length,193);
+  const obs=[{x:50,y:22,rx:8,ry:8,peso:5}];
+  const pool=DM.candidatosBezier(q,-25,obs,{ruptura:true},true);
+  assert.ok(pool.length&&pool.every(r=>r.pontosFinos.length>=97&&r.custoFino<=r.antesFino+1e-6));
+  const traços=[],ctx={save(){},restore(){},beginPath(){},closePath(){},moveTo(){},lineTo(x,y){traços.push([x,y]);},stroke(){},fill(){}};
+  DM.seta(ctx,100,5,0,0,2,'#333',-25,1,null,[.22,.22,1,1]);
+  assert.ok(traços.length>=96);
+});
