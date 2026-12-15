@@ -6,6 +6,8 @@ on:
       - 'relatorio-core.js'
       - 'relatorio-core.css'
       - 'terceiroano/reacoes/js/simulation/relatorio-siro.js'
+      - 'terceiroano/reacoes/js/simulation/modulo-mecanismo.js'
+      - 'terceiroano/reacoes/js/render/desenho-mecanismo.js'
       - 'terceiroano/reacoes/css/stylereacoes.css'
       - 'tests/siro-relatorios.cjs'
       - 'tests/siro-relatorio-visual.cjs'

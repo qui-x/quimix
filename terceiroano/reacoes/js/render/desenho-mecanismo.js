@@ -334,7 +334,15 @@
     var T = function (id) { return { x: ox + pos[id].x * esc, y: oy + pos[id].y * esc }; };
     var rotulado = function () { return true; };                          // estrutural completa: todos os átomos com o símbolo
     var fonte = Math.max(13, Math.min(22, esc * 0.3)), raio = fonte * 0.62;
-    var enc = { pares: [], ligacoes: [], atomos: [], cargas: [] };
+    var enc = { pares: [], ligacoes: [], atomos: [], cargas: [] }, obst=o.rotas?[]:null;
+    function rotulo(t,x,y,tam){
+      if(obst)obst.push({x:x,y:y,rx:Math.max(tam*.38,String(t).length*tam*.35)+3,ry:tam*.55+3,peso:5});
+    }
+    function segmento(a,b){
+      if(!obst)return;
+      var n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/5));
+      for(var j=0;j<=n;j++)obst.push({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n,rx:3.5,ry:3.5,peso:.45});
+    }
     ctx.save(); ctx.lineCap = 'round'; if (o.alpha != null) ctx.globalAlpha = o.alpha;
     // as ligações
     Object.keys(S.lig).forEach(function (k) {
@@ -343,6 +351,7 @@
       var ra = rotulado(p[0]) ? raio : 0, rb = rotulado(p[1]) ? raio : 0;
       var a2 = { x: a.x + ux * ra, y: a.y + uy * ra }, b2 = { x: b.x - ux * rb, y: b.y - uy * rb };
       var cu = cunha[p[0] + '>' + p[1]] ? [cunha[p[0] + '>' + p[1]], a2, b2] : cunha[p[1] + '>' + p[0]] ? [cunha[p[1] + '>' + p[0]], b2, a2] : null;
+      segmento(a2,b2);
       if (cu && ordem === 1) { DM.cunha(ctx, cu[1], cu[2], cu[0], P.texto, Math.max(3.5, esc * 0.06)); var meio0 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; enc.ligacoes.push({ lig: [p[0], p[1]], x: meio0.x, y: meio0.y, ordem: ordem }); return; }
       ctx.strokeStyle = P.texto; ctx.lineWidth = Math.max(1.8, esc * 0.035);
       for (var i = 0; i < ordem; i++) {
@@ -362,9 +371,10 @@
       var p = T(id); hImp[id].forEach(function (q, k) {
         var t = { x: ox + q.x * esc, y: oy + q.y * esc }, dx = t.x - p.x, dy = t.y - p.y, n = Math.hypot(dx, dy) || 1;
         var ini = { x: p.x + dx / n * raio, y: p.y + dy / n * raio }, fim = { x: t.x - dx / n * rH, y: t.y - dy / n * rH }, tipo = cunha[id + '>h' + k];
+        segmento(ini,fim);
         if (tipo) DM.cunha(ctx, ini, fim, tipo, P.texto, Math.max(3.2, esc * 0.055));
         else { ctx.strokeStyle = P.texto; ctx.lineWidth = Math.max(1.4, esc * 0.028); ctx.beginPath(); ctx.moveTo(ini.x, ini.y); ctx.lineTo(fim.x, fim.y); ctx.stroke(); }
-        ctx.fillStyle = P.texto; ctx.font = '600 ' + fH.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('H', t.x, t.y + 0.5);
+        ctx.fillStyle = P.texto; ctx.font = '600 ' + fH.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('H', t.x, t.y + 0.5); rotulo('H',t.x,t.y+0.5,fH);
       });
     });
     // os átomos: rótulos, pares, cargas, radicais
@@ -374,7 +384,7 @@
         ctx.fillStyle = P.fundo; ctx.beginPath(); ctx.arc(p.x, p.y, raio, 0, Math.PI * 2); ctx.fill();
         var fAt = a.el === 'H' ? fonte * 0.88 : fonte;                     // todo H do mesmo tamanho (os que reagem e os outros)
         ctx.fillStyle = (P.elementos && P.elementos[a.el]) || P.texto; ctx.font = (a.el === 'H' ? '600 ' : '700 ') + fAt.toFixed(1) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(a.el, p.x, p.y + 0.5);                                // os H já estão desenhados um a um
+        ctx.fillText(a.el, p.x, p.y + 0.5); rotulo(a.el,p.x,p.y+0.5,fAt);                                // os H já estão desenhados um a um
       }
       // os espaços livres: pares isolados, radical e carga, nos maiores vãos
       var ocupados = Mc.vizinhos(S, id).filter(function (v) { return pos[v]; }).map(function (v) { var t = T(v); return Math.atan2(t.y - p.y, t.x - p.x); }).concat((hImp[id] || []).map(function (q) { return q.ang; }));   // os H também ocupam
@@ -406,7 +416,11 @@
     (o.setas || []).forEach(function (s) { DM.seta(ctx, s.x0, s.y0, s.x1, s.y1, s.n, s.cor || P.acento, s.lado || 1); });
     if (o.fantasma) { var f = o.fantasma; ctx.globalAlpha = 0.6; DM.seta(ctx, f.x0, f.y0, f.x1, f.y1, f.n, P.acento, 1); ctx.globalAlpha = 1; }
     ctx.restore();
-    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc };
+    if(obst){
+      enc.cargas.forEach(function(a){obst.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
+      enc.pares.forEach(function(a){obst.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
+    }
+    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc, obstaculos:obst };
   };
   /* a cunha: cheia (para a FRENTE: estreita no carbono, larga no ligante) ou tracejada (para TRÁS) */
   DM.cunha = function (ctx, p, q, tipo, cor, larg) {
@@ -552,6 +566,70 @@
     ctx.restore();
   };
   DM.pontoNaSeta = function (x0, y0, x1, y1, curva, u) { return bez(DM.controles(x0, y0, x1, y1, curva), Math.max(0, Math.min(1, u))); };
+  DM.rotaSeta = function(DM,q,original,obst){
+    var L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,sinal=original<0?-1:1,mag=Math.abs(original);
+    function pontos(curva){
+      return Array.from({length:41},function(_,i){return DM.pontoNaSeta(q.x0,q.y0,q.x1,q.y1,curva,i/40);});
+    }
+    function custo(pts){
+      var total=0;
+      pts.forEach(function(p,i){
+        if(i===0||i===pts.length-1)return;
+        obst.forEach(function(o){
+          // Só o contato local intencional com o encaixe da seta é permitido.
+          var r0=Math.hypot(o.x-q.x0,o.y-q.y0),r1=Math.hypot(o.x-q.x1,o.y-q.y1);
+          if((r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))return;
+          var d=Math.hypot((p.x-o.x)/o.rx,(p.y-o.y)/o.ry);
+          if(d<1.15)total+=o.peso*(1.15-d);
+        });
+      });
+      return total;
+    }
+    var ini=pontos(original),antes=custo(ini),melhor={curva:original,pontos:ini,custo:antes};
+    var limite=Math.max(mag,Math.min(110,L*.85+16));
+    var candidatos=[12,18,mag*.5,mag*.7,mag*.85,mag*1.15,mag*1.35,mag*1.6,mag*1.9,limite];
+    for(var j=12;j<=limite;j+=6)candidatos.push(j);
+    candidatos.forEach(function(v){
+      if(v<8||v>limite)return;
+      var curva=sinal*v,pts=pontos(curva),score=custo(pts);
+      // Evitar arcos enormes por uma melhora desprezível. Nunca piorar colisões.
+      if(score+Math.abs(v-mag)*.015<melhor.custo+Math.abs(melhor.curva-original)*.015-1e-7)
+        melhor={curva:curva,pontos:pts,custo:score};
+    });
+    melhor.antes=antes;
+    return melhor;
+  };
+  /* O desenho da bancada e o SVG usam a mesma geometria e o mesmo plano.
+     Não há pixels capturados, e as setas químicas não são modificadas. */
+  DM.encaixesDaSeta=function(s,enc){
+    if(s.de.at&&Number.isInteger(s.parEscolhido)){
+      var pares=enc.pares.filter(function(p){return p.at===s.de.at;});
+      if(pares[s.parEscolhido])return Object.assign({},enc,{pares:enc.pares.filter(function(p){return p.at!==s.de.at;}).concat(pares[s.parEscolhido])});
+    }
+    return enc;
+  };
+  DM.geometriaSetas=function(S,pos,escala){
+    var ctx={},noop=function(){};
+    ['save','restore','beginPath','closePath','moveTo','lineTo','arc','fill','stroke','fillText','setLineDash'].forEach(function(k){ctx[k]=noop;});
+    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,ox:0,oy:0},rotas:true});
+  };
+  DM.planejarSetas=function(geo,setas,resolver){
+    var obst=(geo.obstaculos||[]).slice();
+    return setas.map(function(s){
+      var q=resolver(s,DM.encaixesDaSeta(s,geo.encaixes));
+      if(!q||q.ok===false)return null;
+      var L=Math.hypot(q.x1-q.x0,q.y1-q.y0),k=s.k;
+      if(k==null)k=.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,.32*L);
+      var original=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
+      // Filtrar obstáculos que nenhum arco candidato poderia alcançar.
+      var alcance=Math.max(110,Math.abs(original))+30;
+      var perto=obst.filter(function(o){return o.x>=Math.min(q.x0,q.x1)-alcance&&o.x<=Math.max(q.x0,q.x1)+alcance&&o.y>=Math.min(q.y0,q.y1)-alcance&&o.y<=Math.max(q.y0,q.y1)+alcance;});
+      var r=DM.rotaSeta(DM,q,original,perto);
+      r.original=original;r.q=q;
+      r.pontos.slice(3,-3).forEach(function(p){obst.push({x:p.x,y:p.y,rx:4,ry:4,peso:1.2});});
+      return r;
+    });
+  };
   /* o lado mais livre: dos dois lados possíveis, o que passa mais longe dos átomos (a curva não atravessa a molécula) */
   DM.ladoLivre = function (atomos, x0, y0, x1, y1, mag) {
     var folga = function (sinal) {

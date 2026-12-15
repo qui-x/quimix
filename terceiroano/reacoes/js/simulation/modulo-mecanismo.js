@@ -204,7 +204,13 @@ class ModuloMecanismo {
       var T = this._geo.T, ta = T(de.lig[0]), tb = T(de.lig[1]), ty = T(para.at);
       de.lado = Math.hypot(ta.x - ty.x, ta.y - ty.y) <= Math.hypot(tb.x - ty.x, tb.y - ty.y) ? de.lig[0] : de.lig[1];
     }
-    this.setas.push({ n: this.n, de: de, para: para, k: k, nasce: performance.now() });
+    var seta={ n: this.n, de: de, para: para, k: k, nasce: performance.now() };
+    if(this.cfg.pref==='ad'&&de.at&&this._geo){
+      var f=fonte.viaCarga||fonte,pares=this._geo.encaixes.pares.filter(function(p){return p.at===de.at;});
+      var i=pares.findIndex(function(p){return p===f||(p.x===f.x&&p.y===f.y&&!!p.radical===!!f.radical);});
+      if(i>=0)seta.parEscolhido=i;
+    }
+    this.setas.push(seta);
     this.msg = '';
     announce('Seta ' + this.setas.length + ': ' + this._descSeta(this.setas[this.setas.length - 1]) + '.');
     this._sync(); return true;
@@ -380,6 +386,21 @@ class ModuloMecanismo {
 
 
 
+  /* Plano gráfico comum: calculado na escala real da bancada, com cache
+     de uma única cena. A escala é registrada para reproduzir o desenho. */
+  _escalaRotas() {
+    var e=this._geo&&this._geo.esc;
+    return Number.isFinite(e)&&e>0&&e<=200?e:64;
+  }
+  _planoSetas(S,pos,setas,escala) {
+    if(this.cfg.pref!=='ad'||!setas.length)return null;
+    var DM=Q3.DesenhoMecanismo,self=this;
+    // Não depende do relatório, do tema, nem da origem de pixels.
+    var chave=JSON.stringify([S,pos,escala,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
+    if(this._cacheRotas&&this._cacheRotas.chave===chave)return this._cacheRotas.plano;
+    var geo=DM.geometriaSetas(S,pos,escala),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);});
+    this._cacheRotas={chave:chave,plano:plano};return plano;
+  }
   /* ══ A CENA ═══════════════════════════════════════════════════ */
   desenhar(ctx, W, H) {
     this.atualizar();                                               // a física dos íons a CADA QUADRO (o relógio é dela)
@@ -406,10 +427,12 @@ class ModuloMecanismo {
         ctx.save(); ctx.setLineDash([5, 4]); ctx.globalAlpha = 0.85; Q3.DesenhoMecanismo.seta(ctx, q.x0, q.y0, q.x1, q.y1, 1, P.acento, -0.32 * Math.max(30, L), 1, P.fundo); ctx.restore();
       }); } catch (e) {}
     }
-    if (this.estado === 'lab' && !this.lit) this.setas.forEach(function (s) {
-      var q = self._pontos(s, geo.encaixes); if (!q) return;
+    var plano=this.estado==='lab'&&!this.lit?this._planoSetas(c.S,c.pos,this.setas,geo.esc):null;
+    if (this.estado === 'lab' && !this.lit) this.setas.forEach(function (s,i) {
+      var rota=plano&&plano[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geo.encaixes):geo.encaixes); if (!q) return;
       var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k || 0.32) * L);
-      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), fundo);   // nasce crescendo
+      if(rota)curva=rota.curva;
+      DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, Math.min(1, (agora - (s.nasce || 0)) / 220), rota?null:fundo);   // nasce crescendo
     });
     if (this.arr && this.arr.moveu && this.arr.fonte.eletrofilo) {   // LEVANDO O ÍON: tracejado até o dedo; com destino, a seta certa (dos elétrons ao íon)
       var aE = this.arr; ctx.save();
@@ -436,6 +459,7 @@ class ModuloMecanismo {
   _animar(o) {                                                     // o: { antes, depois, posA, posB, setas, uma (uma seta por vez), espera (ms parados antes), aoFim }
     var menos = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // durante a espera, o relógio da animação ainda não começou: a cena mostra o "antes" com as setas, parada
+    if(this.cfg.pref==='ad'){o.escalaRotas=this._escalaRotas();o.planoRotas=this._planoSetas(o.antes,o.posA,o.setas,o.escalaRotas);}
     this.anim = Object.assign({}, o, { setas: o.setas.map(function (x) { return Object.assign({}, x); }), t0: performance.now() + (o.espera || 0), lento: menos ? 0.3 : 1 });
     this._sync();
   }
@@ -459,11 +483,12 @@ class ModuloMecanismo {
       if (!a.enc) a.enc = DM.desenhar(ctx, p.antes, posA, area, P, { transform: tf, alpha: 0 }).encaixes;   // os encaixes do "antes" intacto (invisível), guardados no 1º quadro
       var geoSetas = { encaixes: a.enc };
       a.setas.forEach(function (s, i) {
-        var q = self._pontos(s, geoSetas.encaixes); if (!q) return;
-        if (s.k == null) s.k = 0.32 * DM.ladoLivre(geoSetas.encaixes.atomos, q.x0, q.y0, q.x1, q.y1, 0.32 * Math.hypot(q.x1 - q.x0, q.y1 - q.y0));
+        var rota=a.planoRotas&&a.planoRotas[i],q = self._pontos(s,rota?DM.encaixesDaSeta(s,geoSetas.encaixes):geoSetas.encaixes); if (!q) return;
+        if (!rota&&s.k == null) s.k = 0.32 * DM.ladoLivre(geoSetas.encaixes.atomos, q.x0, q.y0, q.x1, q.y1, 0.32 * Math.hypot(q.x1 - q.x0, q.y1 - q.y0));
         var L = Math.hypot(q.x1 - q.x0, q.y1 - q.y0), curva = (s.k >= 0 ? 1 : -1) * Math.max(18, Math.abs(s.k) * L);
+        if(rota)curva=rota.curva*tf.esc/a.escalaRotas;
         var prog = a.uma ? Math.max(0, Math.min(1, (dt - i * 0.5 * a.lento) / (0.45 * a.lento))) : 1;
-        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, fundo); ctx.restore();   // as completadas, tracejadas
+        ctx.save(); ctx.globalAlpha = 1 - suave(t / 0.6); if (s.completada) ctx.setLineDash([5, 4]); DM.seta(ctx, q.x0, q.y0, q.x1, q.y1, s.n, P.acento, curva, prog, rota?null:fundo); ctx.restore();   // as completadas, tracejadas
         if (t > 0) {                                                // os elétrons andam pela seta
           var u = suave(t / 0.5), e = DM.pontoNaSeta(q.x0, q.y0, q.x1, q.y1, curva, u), dx = q.x1 - q.x0, dy = q.y1 - q.y0, n = Math.hypot(dx, dy) || 1;
           ctx.save(); ctx.fillStyle = P.acento; ctx.globalAlpha = 1 - suave((t - 0.5) / 0.15);

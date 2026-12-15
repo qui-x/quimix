@@ -57,17 +57,23 @@
     return c;
   }
   /* Evidência imutável: grafo e geometria reais, com origem/destino de cada seta. */
-  function cena(S,pos,setas) {
+  function cena(S,pos,setas,escala) {
     try {
       if (!S || !pos) return null;
-      return JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
+      var c=JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
         return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada,sugerida:!!s.sugerida,parEscolhido:s.parEscolhido};
       })}));
+      if(Number.isFinite(escala)&&escala>0&&escala<=200&&c.setas.length){
+        c.escalaRotas=escala;
+        var DM=Q3.DesenhoMecanismo,geo=DM.geometriaSetas(c.S,c.pos,escala);
+        c.rotas=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}).map(function(r){return r?[r.original,r.curva,r.antes,r.custo]:null;});
+      }
+      return c;
     } catch(e) { return null; }
   }
   function cenaAtual(self,setas) {
     var h=self.hist&&self.hist[self.hist.length-1];
-    return h?cena(h.S,h.pos,setas):null;
+    return h?cena(h.S,h.pos,setas,self.cfg.pref==='ad'?self._escalaRotas():null):null;
   }
   function relAtual(self) {
     var r=QRel.ativo(SIM,BASE,false);
@@ -197,7 +203,7 @@
       var o = args[0], self = this;
       if (!o || o.uma || typeof o.aoFim !== 'function') return null;
       var fim=o.aoFim, usadas=this.__relSetas||[], escolha=self.__relEscolha;
-      var n=garantir(self), idRel=self.__relId, motor=cena(o.antes,o.posA,o.setas);
+      var n=garantir(self), idRel=self.__relId, motor=cena(o.antes,o.posA,o.setas,self.cfg.pref==='ad'?self._escalaRotas():null);
       o.aoFim = function () {
         fim.call(this);
         seguro(function () {
@@ -366,63 +372,6 @@
     }).join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:auto;height:auto;max-width:100%;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
   };
-  /* Roteamento exclusivamente tipográfico. As coordenadas de origem e destino,
-     o par escolhido, o sentido da curva e n (par/farpa) permanecem imutáveis.
-     Usar também os H implícitos efetivamente desenhados, e não só S.at. */
-  function obstaculosSetas(ctx,geo){
-    var out=[];
-    ctx.elementos.forEach(function(e){
-      if(e.tag!=='text')return;
-      var a=e.attrs,tam=Number(a['font-size']);
-      out.push({x:Number(a.x),y:Number(a.y),rx:Math.max(tam*.38,String(e.txt).length*tam*.35)+3,ry:tam*.55+3,peso:5});
-    });
-    (geo.encaixes.cargas||[]).forEach(function(a){out.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
-    (geo.encaixes.pares||[]).forEach(function(a){out.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
-    // Amostrar os segmentos das ligações e cunhas já efetivamente desenhadas.
-    ctx.elementos.forEach(function(e){
-      if(e.tag!=='path'||e.attrs.fill==='#fff'||!e.attrs.d||e.attrs.d.indexOf(' A')>=0)return;
-      var coords=e.attrs.d.match(/[ML]-?[0-9.]+ -?[0-9.]+/g)||[];
-      var pontos=coords.map(function(s){var a=s.slice(1).split(' ');return {x:Number(a[0]),y:Number(a[1])};});
-      for(var i=1;i<pontos.length;i++){
-        var a=pontos[i-1],b=pontos[i],n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/5));
-        for(var j=0;j<=n;j++)out.push({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n,rx:3.5,ry:3.5,peso:.45});
-      }
-    });
-    return out;
-  }
-  function rotaSeta(DM,q,original,obst){
-    var L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,sinal=original<0?-1:1,mag=Math.abs(original);
-    function pontos(curva){
-      return Array.from({length:41},function(_,i){return DM.pontoNaSeta(q.x0,q.y0,q.x1,q.y1,curva,i/40);});
-    }
-    function custo(pts){
-      var total=0;
-      pts.forEach(function(p,i){
-        if(i===0||i===pts.length-1)return;
-        obst.forEach(function(o){
-          // Só o contato local intencional com o encaixe da seta é permitido.
-          var r0=Math.hypot(o.x-q.x0,o.y-q.y0),r1=Math.hypot(o.x-q.x1,o.y-q.y1);
-          if((r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))return;
-          var d=Math.hypot((p.x-o.x)/o.rx,(p.y-o.y)/o.ry);
-          if(d<1.15)total+=o.peso*(1.15-d);
-        });
-      });
-      return total;
-    }
-    var ini=pontos(original),antes=custo(ini),melhor={curva:original,pontos:ini,custo:antes};
-    var limite=Math.max(mag,Math.min(110,L*.85+16));
-    var candidatos=[12,18,mag*.5,mag*.7,mag*.85,mag*1.15,mag*1.35,mag*1.6,mag*1.9,limite];
-    for(var j=12;j<=limite;j+=6)candidatos.push(j);
-    candidatos.forEach(function(v){
-      if(v<8||v>limite)return;
-      var curva=sinal*v,pts=pontos(curva),score=custo(pts);
-      // Evitar arcos enormes por uma melhora desprezível. Nunca piorar colisões.
-      if(score+Math.abs(v-mag)*.015<melhor.custo+Math.abs(melhor.curva-original)*.015-1e-7)
-        melhor={curva:curva,pontos:pts,custo:score};
-    });
-    melhor.antes=antes;
-    return melhor;
-  }
   function figura(c,legenda,esc,compacta,legivel){
     try{
       if(!valida(c)||!window.Q3)throw Error('sem cena');
@@ -430,9 +379,13 @@
       var P={claro:true,fundo:'#fff',painel:'#fff',texto:'#142130',suave:'#405266',acento:'#205f35',
         elementos:{C:'#142130',H:'#142130',O:'#b3261e',N:'#1d4ed8',F:'#2f6f31',Cl:'#146c34',Br:'#7c4210',I:'#6b21a8',S:'#7a5c00'}};
       // Escala química constante; caixa de saída cresce apenas conforme o desenho real.
-      var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:64,ox:0,oy:0}});
-      var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[],obst=legivel?obstaculosSetas(ctx,geo):[];
-      c.setas.forEach(function(s){
+      var capturada=Number.isFinite(c.escalaRotas)&&c.escalaRotas>0&&c.escalaRotas<=200;
+      legivel=!!(legivel||capturada);
+      var escala=capturada?c.escalaRotas:64;
+      var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:escala,ox:0,oy:0},rotas:legivel});
+      var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[];
+      var plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}):null;
+      c.setas.forEach(function(s,i){
         var enc=geo.encaixes;
         if(s.de.at&&Number.isInteger(s.parEscolhido)){
           var pares=enc.pares.filter(function(p){return p.at===s.de.at;});
@@ -446,12 +399,14 @@
         if(s.sugerida)sugeridas++;
         var curva=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
         if(legivel){
-          var rota=rotaSeta(DM,q,curva,obst);
-          if(Math.abs(rota.curva-curva)>.001)ajustes++;
-          diagnostico.push([curva,rota.curva,rota.antes,rota.custo].map(num));
-          curva=rota.curva;
-          // A próxima seta evita as anteriores também; não modificar encaixes.
-          rota.pontos.slice(3,-3).forEach(function(p){obst.push({x:p.x,y:p.y,rx:4,ry:4,peso:1.2});});
+          var rota=plano[i];if(!rota)throw Error('rota sem encaixe');
+          // Registros novos guardam a decisão da bancada. Registros antigos
+          // reproduzem a mesma rotina na escala padrão. Só aceitar metadados
+          // compatíveis com a cena e a decisão recalculada.
+          var salva=Array.isArray(c.rotas)&&c.rotas[i],dados=[rota.original,rota.curva,rota.antes,rota.custo];
+          if(Array.isArray(salva)&&salva.length===4&&salva.every(function(x,j){return Number.isFinite(x)&&Math.abs(x-dados[j])<.001;}))dados=salva;
+          if(Math.abs(dados[1]-dados[0])>.001)ajustes++;
+          diagnostico.push(dados.map(num));curva=dados[1];
         }
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
         // O halo branco do canvas apagava letras/traços no papel. No piloto
@@ -531,7 +486,7 @@
       h+='</div>';
       if(b&&b.liga&&i+2<q.length)h+='<div class="siro-rel-continua'+(inversa?' siro-rel-continua-esquerda':'')+'" aria-hidden="true">'+setaReacao()+'</div>';
     }
-    return h+'</div>'+(legivel&&/data-siro-ajustes="[1-9]/.test(h)?'<p class="siro-rel-legenda">Curvaturas ajustadas para leitura; origens, destinos e sentidos preservados.</p>':'');
+    return h+'</div>'+(legivel&&/data-siro-ajustes="[1-9]/.test(h)?'<p class="siro-rel-legenda">Trajetórias da bancada; origens, destinos e sentidos preservados.</p>':'');
   }
   function transformacoes(t,esc){
     var p=t.passos.map(function(x,i){
@@ -660,5 +615,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar, quadros:quadros, rotaSeta:rotaSeta };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar, quadros:quadros, rotaSeta:function(DM,q,k,obs){return Q3.DesenhoMecanismo.rotaSeta(DM,q,k,obs);} };
 }());

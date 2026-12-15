@@ -20,7 +20,7 @@ function carregar(localStorage = storage(), sessionStorage = storage()) {
     document: { readyState: 'complete', getElementById() { return null; } }
   });
   context.window = context;
-  for (const file of ['relatorio-core.js', 'terceiroano/reacoes/js/simulation/relatorio-siro.js']) {
+  for (const file of ['relatorio-core.js', 'terceiroano/reacoes/js/render/desenho-mecanismo.js', 'terceiroano/reacoes/js/simulation/relatorio-siro.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context, { filename: file });
   }
   return context;

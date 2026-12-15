@@ -36,7 +36,7 @@ const {execFileSync}=require('node:child_process');
          m._geo=geo;
          m.acao(m.cfg.pref+'-seta2');
          if(!m._acrescentar(f,destinos[0],35)||!m._acrescentar(f,destinos[1],-35))throw Error('Não desenhou escolhas erradas');
-         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas);
+         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas,m.cfg.pref==='ad'?m._escalaRotas():null);
          if(m.acao(m.cfg.pref+'-aplicar')!==false)throw Error('Motor aceitou excesso de elétrons');
          const motivo=m.msg,r=QRel.ativo('SIRO',null,false);
          const recusas=r.registros.filter(x=>x.tipo==='recusa'),ultima=recusas.at(-1);
@@ -271,8 +271,18 @@ const {execFileSync}=require('node:child_process');
        if(m.mod.naoAvanca)throw Error('Catalisador de fixture não permite avanço');
        for(const p of m.mod.passos||[]){
          m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2?.35:-.35}));
+         const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=700;
+         const ctx=canvas.getContext('2d'),DM=Q3.DesenhoMecanismo,original=DM.seta,curvas=[];
+         DM.seta=function(...args){curvas.push(args[7]);return original.apply(this,args);};
+         try{m.desenhar(ctx,1000,700);}finally{DM.seta=original;}
+         const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
+         if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6))throw Error('Bancada não usa o plano comum');
          if(!m.aplicar())throw Error('Passo recusado em '+reacao+': '+m.msg);
          if(m.anim)m.acao(m.cfg.pref+'-pular');
+         const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
+         if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
+         const fig=new DOMParser().parseFromString(RelatorioSIRO.figura(escolha,'paridade',QRel.esc),'text/html').querySelector('[data-siro-rotas]');
+         if(!fig||JSON.parse(fig.dataset.siroRotas).some((r,i)=>Math.abs(Number(r[1])-curvas[i])>.001))throw Error('SVG divergiu da bancada');
        }
        const r=QRel.ativo('SIRO',null,false),d=QRel.descritorAtividade(r);
        if(!d)throw Error('Atividade não disponível: '+reacao);
