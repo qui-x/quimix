@@ -70,6 +70,18 @@
     org.forEach(function(id){var x=pos[id].x-cx,y=pos[id].y-cy;out[id]={x:cx+x*c+y*s,y:cy-x*s+y*c};});
     return out;
   };
+  /* Meia-volta do substrato no plano: x e y invertem simultaneamente
+     em torno do centro da cadeia. Determinante +1 (não é espelhamento).
+     A posição de cada espécie livre permanece intacta até a organização.
+     Executar apenas na origem da reação: os passos herdam as coordenadas. */
+  DM.girarOrganico180=function(S,pos){
+    var out={},org=M().organico(S)||[],ids=org.filter(function(id){return pos[id];});
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    var ref=DM.referenciaAdicao(S,pos);
+    if(!ref)return out;
+    ids.forEach(function(id){out[id]={x:2*ref.x-pos[id].x,y:2*ref.y-pos[id].y};});
+    return out;
+  };
   /* Medidas reais da caixa molecular, incluindo H implícitos desenhados.
      Não conta os reagentes livres nem a faixa de fórmulas compactadas. */
   DM.caixaOrganica=function(S,pos){

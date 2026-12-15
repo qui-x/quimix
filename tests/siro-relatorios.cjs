@@ -316,3 +316,18 @@ test('SIRO: convenção orgânico à esquerda vale para reagentes, íons e espec
   assert.ok(contato.x>.5);
   assert.ok(Math.hypot(contato.x-pos.b.x,contato.y-pos.b.y)<=3.05);
 });
+
+test('SIRO: meia-volta orgânica inverte ambos os eixos e preserva distâncias e orientação estereoquímica',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const S={at:{a:{el:'C'},b:{el:'C'},h:{el:'H'},o:{el:'O'},r:{el:'Br'}}};
+  const pos={a:{x:-1,y:0},b:{x:1,y:0},h:{x:-1,y:1},o:{x:1,y:-.7},r:{x:4,y:2}};
+  Q3.Mecanismo={organico:()=>['a','b','h','o']};
+  const antes=JSON.stringify([S,pos]),r=DM.girarOrganico180(S,pos);
+  assert.equal(JSON.stringify([S,pos]),antes);
+  assert.equal(r.a.x,1);assert.equal(r.b.x,-1);assert.equal(r.h.y,-1);assert.equal(r.o.y,.7);
+  assert.equal(JSON.stringify(r.r),JSON.stringify(pos.r));
+  for(const a of ['a','b','h','o'])for(const b of ['a','b','h','o'])assert.ok(Math.abs(Math.hypot(pos[a].x-pos[b].x,pos[a].y-pos[b].y)-Math.hypot(r[a].x-r[b].x,r[a].y-r[b].y))<1e-8);
+  const area=p=>(p.b.x-p.a.x)*(p.h.y-p.a.y)-(p.b.y-p.a.y)*(p.h.x-p.a.x);
+  assert.equal(area(pos),area(r));
+  assert.equal(JSON.stringify(DM.girarOrganico180(S,r)),JSON.stringify(pos));
+});
