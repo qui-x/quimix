@@ -137,12 +137,12 @@ async function sample(page,profile){
  };
  if(!await visible(area))return {actions,reason:'Painel de controles indisponível'};
  // Abrir painéis recolhidos visíveis sem tocar em ações de resposta/reinício.
- const headers=area.locator('.panel-header[aria-expanded="false"]');
- for(let i=0;i<Math.min(await headers.count(),8);i++){
+ const headers=area.locator('.panel-header');
+ for(let i=0;i<Math.min(await headers.count(),12);i++){
   const h=headers.nth(i);
-  if(await visible(h)){await h.click({timeout:2500}).catch(()=>{});await page.waitForTimeout(150);i=-1;
-   // Evita reabrir indefinidamente cabeçalho que não muda seu estado.
-   if(await h.getAttribute('aria-expanded')==='false')break;
+  if(await visible(h)&&await h.getAttribute('aria-expanded')==='false'){
+   await h.click({timeout:2500}).catch(()=>{});
+   await page.waitForTimeout(150);
   }
  }
  const ranges=area.locator('input[type="range"]:enabled');
@@ -241,6 +241,8 @@ async function saveVideo(page,video,start,sim,profile,label,valid){
        if(opened||await visible(modePage.locator('#sidebar-right')))await shot(modePage,'mecanicas',sim.id,name,label+'-controles',{mode:mode.key,label:mode.label});
        if(videoEnabled){
         trial=await sample(modePage,name);
+        if(!trial.actions.some(a=>a.status==='executed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',error:'Nenhuma ação da amostra executada; requer análise manual'});
+        for(const act of trial.actions.filter(a=>a.status==='failed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',control:act.control,error:act.error});
         await shot(modePage,'mecanicas',sim.id,name,label+'-apos-interacao',{mode:mode.key,trial});
         if(name==='mobile')await drawer(modePage,'right',false);
         await modePage.waitForTimeout(3500);
