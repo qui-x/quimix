@@ -1497,3 +1497,12 @@ body.reduce-motion .canvas-wrap .fps-counter, body.reduce-motion .canvas-wrap .n
  #sidebar-right .tr-slider input { height:44px; }
  #sidebar-right .tr-reset { min-height:44px; }
 }
+
+/* Feedback de preparação e execução, sem adicionar docas ao desktop. */
+.tr-program-status,.tr-program-note { display:none; }
+@media(max-width:1100px) {
+ .tr-program-note:not([hidden]) { display:block; font-size:.7rem; color:var(--text-secondary); line-height:1.45; margin:0; }
+ .tr-program-status:not([hidden]) { display:block; position:absolute; left:10px; right:10px; bottom:142px; z-index:2; padding:.5rem .7rem; text-align:center; border:1px solid var(--border); border-radius:8px; background:var(--bg-panel); color:var(--text-primary); font-size:.78rem; font-weight:600; pointer-events:none; }
+ .canvas-wrap.quick-collapsed .tr-program-status:not([hidden]) { bottom:60px; }
+ .canvas-wrap.tr-program-active .canvas-hint { visibility:hidden; }
+}
