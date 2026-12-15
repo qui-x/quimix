@@ -516,8 +516,30 @@ SIGAS.App = class App {
     grid.querySelectorAll('.seg-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === value)));
   }
 
+  /* A mesma entrada é movida entre referência e manipulação: não há valores duplicados. */
+  _syncTransformControls() {
+    if (this.mode?.id !== 'transform') return;
+    const tipo = this.mech.tr.tipo;
+    const cfg = {
+      isotermica: {ref:'t',variable:'v',law:'Lei de Boyle · P × V = constante',note:'Altere o volume e observe a pressão.'},
+      isobarica: {ref:'p',variable:'t',law:'Lei de Charles · V/T = constante',note:'Altere a temperatura e observe o volume.'},
+      isocorica: {ref:'v',variable:'t',law:'Lei de Gay-Lussac · P/T = constante',note:'Altere a temperatura e observe a pressão.'}
+    }[tipo];
+    if (!cfg) return;
+    const reference = document.getElementById('tr-reference'), variable = document.getElementById('tr-variable');
+    for (const key of ['t','v','p']) {
+      const row = document.getElementById('row-tr-'+key);
+      const target = key === cfg.variable ? variable : reference;
+      if (row.parentElement !== target) target.appendChild(row);
+      row.hidden = key !== cfg.ref && key !== cfg.variable;
+    }
+    document.getElementById('tr-law').textContent=cfg.law;
+    document.getElementById('tr-variable-note').textContent=cfg.note;
+  }
+
   /* ── resultados + rótulo flutuante ── */
   refresh() {
+    this._syncTransformControls();
     const grid = document.getElementById('result-grid');
     const resultPanel = grid ? grid.closest('.panel') : null;
     if (grid) {
