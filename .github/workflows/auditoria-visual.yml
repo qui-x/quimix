@@ -12,6 +12,10 @@ on:
         type: choice
         default: SIGAS
         options: [SIGAS, SISOL, SITQ, SICQ, SIEQ, SIEL, SIRAD, SIPC, SIPT, SIPL, SIQA, SIQB]
+      mode:
+        description: ID de um módulo (vazio para todos)
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -28,7 +32,8 @@ jobs:
       AUDIT_PROFILE: ${{ matrix.profile }}
       AUDIT_VIDEO: '1'
       AUDIT_SIMULATOR: ${{ inputs.simulator || 'SIGAS' }}
-    timeout-minutes: 60
+      AUDIT_MODE: ${{ inputs.mode || (github.event_name == 'push' && github.ref_name == 'dev/sigas-representacao-molecular' && 'transform') || '' }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
