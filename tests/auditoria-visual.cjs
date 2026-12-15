@@ -166,20 +166,48 @@ async function quickAudit(page,profile,mode){
  return {mobileVisible:true,control:key,before,after,expandedHeight:h1,collapsedHeight:h2,settings:true,persistence:true};
 }
 async function transformAudit(page,profile){
- const checks=[];
+ const checks=[],results=page.locator('#result-grid .data-row'),status=page.locator('#tr-program-status');
  for(const [tipo,ref,variable,dependent] of [['isotermica','t','v','Pressão calculada'],['isobarica','p','t','Volume calculado'],['isocorica','v','t','Pressão calculada']]){
   const btn=page.locator('#body-transf-tipo .seg-btn[data-value="'+tipo+'"]');await btn.scrollIntoViewIfNeeded();if(profile==='mobile')await btn.tap();else await btn.click();
   const fixed=page.locator('#tr-reference #tr-'+ref),active=page.locator('#tr-variable #tr-'+variable);
   if(!await fixed.isVisible()||!await active.isVisible())throw Error('Grandezas incompatíveis: '+tipo);
   if(await page.locator('#tr-variable .tr-control:not([hidden])').count()!==1||await page.locator('#tr-reference .tr-control:not([hidden])').count()!==1)throw Error('Controles duplicados: '+tipo);
   if(profile==='mobile'&&await page.locator('#quick-list [data-quick-key="tr-'+variable+'"]').count()!==1)throw Error('Atalho não acompanha transformação: '+tipo);
-  const results=page.locator('#result-grid .data-row');const before=await results.allTextContents();if(!before[0].includes(dependent))throw Error('Resultado incorreto: '+tipo);
-  await active.scrollIntoViewIfNeeded();const val=Number(await active.inputValue());const max=Number(await active.getAttribute('max'));const key=val<max?'ArrowRight':'ArrowLeft';await active.press(key);
-  const after=await results.allTextContents();if(before[0]===after[0]||before[1]!==after[1])throw Error('Relação experimental não preservada: '+tipo);
-  await active.press(key==='ArrowRight'?'ArrowLeft':'ArrowRight');
+  const before=await results.allTextContents();if(!before[0].includes(dependent))throw Error('Resultado incorreto: '+tipo);
+  await active.scrollIntoViewIfNeeded();const val=Number(await active.inputValue()),max=Number(await active.getAttribute('max')),min=Number(await active.getAttribute('min')),step=Number(await active.getAttribute('step'));
+  const key=val+(4*step)<=max?'ArrowRight':'ArrowLeft',reverse=key==='ArrowRight'?'ArrowLeft':'ArrowRight';
+  for(let i=0;i<4;i++)await active.press(key);
+  const target=Number(await active.inputValue());let after,programmed=null;
+  if(profile==='mobile'){
+   const draft=await results.allTextContents();if(JSON.stringify(draft)!==JSON.stringify(before))throw Error('Resultado alterado antes de fechar: '+tipo);
+   await page.locator('#tr-program-note').scrollIntoViewIfNeeded();
+   await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-preparacao',{tipo,initial:val,target});
+   const closedAt=Date.now();await drawer(page,'right',false);
+   await status.waitFor({state:'visible',timeout:1000});
+   if(await status.getAttribute('data-phase')!=='waiting')throw Error('Contagem não iniciada');
+   await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-antecipacao',{tipo,initial:val,target});
+   const remaining=1600-(Date.now()-closedAt);if(remaining>0)await page.waitForTimeout(remaining);
+   const waiting=await results.allTextContents();if(JSON.stringify(waiting)!==JSON.stringify(before))throw Error('Início prematuro: '+tipo);
+   await page.waitForFunction(()=>document.getElementById('tr-program-status').dataset.phase==='running',null,{timeout:5000});
+   const elapsed=Date.now()-closedAt;if(elapsed<1950)throw Error('Atraso inferior a 2 segundos: '+elapsed);
+   await page.waitForTimeout(600);
+   const intermediate=await results.allTextContents();
+   if(intermediate[0]===before[0]||intermediate[1]!==before[1])throw Error('Transição intermediária inválida: '+tipo);
+   await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-transicao',{tipo,elapsed,intermediate});
+   await status.waitFor({state:'hidden',timeout:5000});
+   after=await results.allTextContents();
+   if(after[0]===intermediate[0])throw Error('Sem evolução após estado intermediário: '+tipo);
+   await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-final',{tipo,before,after});
+   programmed={draft,waiting,elapsed,intermediate,target};
+   await drawer(page,'right',true);
+  }else after=await results.allTextContents();
+  if(before[0]===after[0]||before[1]!==after[1])throw Error('Relação experimental não preservada: '+tipo);
   await page.locator('#hdr-transf-tipo').scrollIntoViewIfNeeded();
-  await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-sidebar',{mode:'transform',tipo,reference:ref,variable,dependent,before,after});
-  checks.push({tipo,reference:ref,variable,dependent,before,after});
+  await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-sidebar',{mode:'transform',tipo,reference:ref,variable,dependent,before,after,programmed});
+  // Resetar entre experiências, inclusive possíveis alvos pendentes.
+  const reset=page.locator('#panel-transf-acoes [data-action="tr-reset"]');
+  await reset.scrollIntoViewIfNeeded();if(profile==='mobile')await reset.tap();else await reset.click();
+  checks.push({tipo,reference:ref,variable,dependent,before,after,programmed});
  }
  const btn=page.locator('#body-transf-tipo .seg-btn[data-value="isotermica"]');await btn.scrollIntoViewIfNeeded();if(profile==='mobile')await btn.tap();else await btn.click();
  return checks;
