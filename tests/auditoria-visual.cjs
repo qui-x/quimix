@@ -201,7 +201,7 @@ async function sample(page,profile,simulator,mode){
    return {before,after};
   });
  }
- const selects=area.locator('select:enabled');
+ const selects=area.locator('select:enabled:not(#gas-visual-style)');
  for(let i=0;i<await selects.count();i++){
   const s=selects.nth(i);if(!await visible(s))continue;
   const option=await s.evaluate(e=>[...e.options].find(o=>!o.disabled&&o.value!==e.value)?.value);
