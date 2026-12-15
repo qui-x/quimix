@@ -416,6 +416,13 @@ class ModuloMecanismo {
     var e=this._geo&&this._geo.esc;
     return Number.isFinite(e)&&e>0&&e<=200?e:64;
   }
+  _escalaFonteRotas(){
+    var e=this._geo&&this._geo.escFonte;return Number.isFinite(e)&&e>0&&e<=200?e:this._escalaRotas();
+  }
+  _transformarCena(posicoes,area){
+    var DM=Q3.DesenhoMecanismo,tf=DM.transformar(posicoes,area,120,area.folga);
+    return this.cfg.pref==='ad'?DM.transformarDenso(tf,area):tf;
+  }
   _compactacao(S,pos,setas,abertas){
     if(this.cfg.pref!=='ad')return null;
     return Q3.DesenhoMecanismo.compactarAgua(S,pos,setas,abertas||this._aguasAbertas||[]);
@@ -434,13 +441,14 @@ class ModuloMecanismo {
     }
     this._tf=null;this._cacheRotas=null;this._sync();return true;
   }
-  _planoSetas(S,pos,setas,escala,abertas) {
+  _planoSetas(S,pos,setas,escala,abertas,escFonte) {
     if(this.cfg.pref!=='ad'||!setas.length)return null;
     var DM=Q3.DesenhoMecanismo,self=this;
     // Não depende do relatório, do tema, nem da origem de pixels.
-    var comp=this._compactacao(S,pos,setas,abertas),chave=JSON.stringify([S,pos,escala,comp,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
+    escFonte=escFonte||this._escalaFonteRotas();
+    var comp=this._compactacao(S,pos,setas,abertas),chave=JSON.stringify([S,pos,escala,escFonte,comp,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
     if(this._cacheRotas&&this._cacheRotas.chave===chave)return this._cacheRotas.plano;
-    var geo=DM.geometriaSetas(S,pos,escala,comp),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);});
+    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);});
     this._cacheRotas={chave:chave,plano:plano};return plano;
   }
   /* ══ A CENA ═══════════════════════════════════════════════════ */
@@ -450,11 +458,11 @@ class ModuloMecanismo {
     var area = this._area(W, H); this._orientar(area);               // a disposição segue a forma da área
     var P = Q3.Desenho.paleta(), c = this._cena(), self = this;
     var DM0 = Q3.DesenhoMecanismo;
-    if (this.anim) { this._desenharAnimacao(ctx, P, DM0.transformar([this.anim.posA, this.anim.posB, this.hist[0].pos], area, 120, area.folga)); return; }
+    if (this.anim) { this._desenharAnimacao(ctx, P, this._transformarCena([this.anim.posA, this.anim.posB, this.hist[0].pos],area)); return; }
     var compactacao=this.estado==='lab'&&!this.lit?this._compactacao(c.S,c.pos,this.setas):null;
     var chaveTf = (compactacao?JSON.stringify(compactacao.grupos.map(function(g){return g.ids;})):'')+'|'+this.hist.length + '|' + (this.lit ? 'lit' + this.lit.k : '') + '|' + Math.round(area.w) + 'x' + Math.round(area.h);
     if (this._tf && this._tf.chave !== chaveTf) this._tf = null;
-    var tf = this.estado === 'lab' || this.lit ? (this._tf ? this._tf.tf : (this._tf = { chave: chaveTf, tf: DM0.transformar(compactacao?[DM0.posVisiveis(c.pos,compactacao)]:[this.hist[0].pos, c.pos], area, 120, area.folga) }).tf) : null;   // FIXO por passo: os íons se movem sem a cena respirar
+    var tf = this.estado === 'lab' || this.lit ? (this._tf ? this._tf.tf : (this._tf = { chave: chaveTf, tf: this._transformarCena(compactacao?[DM0.posVisiveis(c.pos,compactacao)]:[this.hist[0].pos, c.pos],area) }).tf) : (this.cfg.pref==='ad'?this._transformarCena([c.pos],area):null);   // FIXO por passo: os íons se movem sem a cena respirar
     // primeiro o desenho (para os encaixes), depois as setas sobre ele
     var geo = DM0.desenhar(ctx, c.S, c.pos, area, P, { transform: tf, compactacao:compactacao });
     this._geo = geo;
@@ -502,7 +510,7 @@ class ModuloMecanismo {
   _animar(o) {                                                     // o: { antes, depois, posA, posB, setas, uma (uma seta por vez), espera (ms parados antes), aoFim }
     var menos = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // durante a espera, o relógio da animação ainda não começou: a cena mostra o "antes" com as setas, parada
-    if(this.cfg.pref==='ad'){o.escalaRotas=this._escalaRotas();o.aguasAbertas=(this._aguasAbertas||[]).slice();o.compactacaoA=this._compactacao(o.antes,o.posA,o.setas,o.aguasAbertas);o.compactacaoB=this._compactacao(o.depois,o.posB,[],[]);o.planoRotas=this._planoSetas(o.antes,o.posA,o.setas,o.escalaRotas,o.aguasAbertas);}
+    if(this.cfg.pref==='ad'){o.escalaRotas=this._escalaRotas();o.escalaFonte=this._escalaFonteRotas();o.aguasAbertas=(this._aguasAbertas||[]).slice();o.compactacaoA=this._compactacao(o.antes,o.posA,o.setas,o.aguasAbertas);o.compactacaoB=this._compactacao(o.depois,o.posB,[],[]);o.planoRotas=this._planoSetas(o.antes,o.posA,o.setas,o.escalaRotas,o.aguasAbertas,o.escalaFonte);}
     this.anim = Object.assign({}, o, { setas: o.setas.map(function (x) { return Object.assign({}, x); }), t0: performance.now() + (o.espera || 0), lento: menos ? 0.3 : 1 });
     this._sync();
   }

@@ -36,7 +36,7 @@ const {execFileSync}=require('node:child_process');
          m._geo=geo;
          m.acao(m.cfg.pref+'-seta2');
          if(!m._acrescentar(f,destinos[0],35)||!m._acrescentar(f,destinos[1],-35))throw Error('Não desenhou escolhas erradas');
-         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas,m.cfg.pref==='ad'?m._escalaRotas():null,m._aguasAbertas,m.cfg.pref==='ad');
+         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas,m.cfg.pref==='ad'?m._escalaRotas():null,m._aguasAbertas,m.cfg.pref==='ad',m.cfg.pref==='ad'?m._escalaFonteRotas():null);
          if(m.acao(m.cfg.pref+'-aplicar')!==false)throw Error('Motor aceitou excesso de elétrons');
          const motivo=m.msg,r=QRel.ativo('SIRO',null,false);
          const recusas=r.registros.filter(x=>x.tipo==='recusa'),ultima=recusas.at(-1);
@@ -296,11 +296,15 @@ const {execFileSync}=require('node:child_process');
        // Renderizar as duas orientações do MESMO substrato, com todos os H.
        // Mesma escala, sem reagentes, sem compactação, sem alterar a bancada.
        const idsOrg=M.organico(m.mod.inicio);
-       for(const [tag,src] of [['orientacao-original',basePos],['orientacao-horizontal',novoPos]]){
+       for(const [tag,src] of [['orientacao-original',basePos],['orientacao-horizontal',novoPos],['ligacoes-compactas',novoPos]]){
          const pos=Object.fromEntries(idsOrg.map(id=>[id,src[id]])),cv=document.createElement('canvas');cv.width=W;cv.height=H;
          const ctx=cv.getContext('2d'),P=Q3.Desenho.paleta();ctx.fillStyle=P.fundo;ctx.fillRect(0,0,W,H);
-         const area={x:20,y:20,w:W-40,h:H-40},tf=DM.transformar([pos],area,Math.min(84,(W-40)/7),null);
-         DM.desenhar(ctx,m.mod.inicio,pos,area,P,{transform:tf});
+         const area={x:20,y:20,w:W-40,h:H-40},normal=DM.transformar([pos],area,Math.min(84,(W-40)/7),null),tf=tag==='ligacoes-compactas'?DM.transformarDenso(normal,area):normal;
+         const geo=DM.desenhar(ctx,m.mod.inicio,pos,area,P,{transform:tf});
+         if(tag==='ligacoes-compactas'){
+           if(geo.esc>normal.esc+1e-7||geo.esc<normal.esc*.88-1e-7||geo.escFonte!==normal.esc)throw Error('Densidade fora do limite');
+           orientacoes.push({etapa:tag,escala:geo.esc,fonte:geo.escFonte,reducao:1-geo.esc/geo.escFonte});
+         }
          bancadas.push({etapa:tag,png:cv.toDataURL('image/png').split(',')[1]});
        }
        if(modelo==='hx'){
@@ -350,6 +354,8 @@ const {execFileSync}=require('node:child_process');
          const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
          verificarEixo(topo.S,topo.pos,'etapa-'+etapa);
          if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6))throw Error('Bancada não usa o plano comum');
+         if(m._geo.esc>m._geo.escFonte+1e-7||m._geo.esc<m._geo.escFonte*.88-1e-7)throw Error('Densidade da bancada inválida');
+         const fonteCapturada=m._geo.escFonte,escCapturada=m._geo.esc;
          const posAntes=JSON.stringify(topo.pos);m.atualizar();
          if(JSON.stringify(topo.pos)!==posAntes)throw Error('Íon moveu com seta consolidada');
          if(!m.aplicar())throw Error('Passo recusado em '+reacao+': '+m.msg);
@@ -357,10 +363,12 @@ const {execFileSync}=require('node:child_process');
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
          if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
+         if(escolha.escalaFonte!==fonteCapturada||escolha.escalaRotas!==escCapturada)throw Error('Tipografia do relatório divergiu da bancada');
          const comp=DM.compactarAgua(escolha.S,escolha.pos,escolha.setas,escolha.aguasAbertas);
          if(!escolha.compactacao||comp.grupos.length!==m._geo.gruposCompactos.length)throw Error('Compactação divergente da bancada');
          const fig=new DOMParser().parseFromString(RelatorioSIRO.figura(escolha,'paridade',QRel.esc),'text/html').querySelector('[data-siro-rotas]');
          if(!fig||JSON.parse(fig.dataset.siroRotas).some((r,i)=>Math.abs(Number(r[1])-curvas[i])>.001))throw Error('SVG divergiu da bancada');
+         if(fonteCapturada>escCapturada&&Math.abs(Number(fig.dataset.siroDensidade)-escCapturada/fonteCapturada)>.001)throw Error('Densidade SVG divergente');
        }
        const r=QRel.ativo('SIRO',null,false),d=QRel.descritorAtividade(r);
        if(!d)throw Error('Atividade não disponível: '+reacao);

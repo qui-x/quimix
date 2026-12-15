@@ -549,7 +549,10 @@
     }
     var T = function (id) { return { x: ox + pos[id].x * esc, y: oy + pos[id].y * esc }; };
     var rotulado = function () { return true; };                          // estrutural completa: todos os átomos com o símbolo
-    var fonte = Math.max(13, Math.min(22, esc * 0.3)), raio = fonte * 0.62;
+    // A densidade é uma propriedade do desenho, não das coordenadas químicas.
+    // Rótulos, pares e espaçamento entre traços duplos conservam a escala tipográfica.
+    var escFonte=o.transform&&Number.isFinite(o.transform.escFonte)?o.transform.escFonte:esc;
+    var fonte = Math.max(13, Math.min(22, escFonte * 0.3)), raio = fonte * 0.62;
     var enc = { pares: [], ligacoes: [], atomos: [], cargas: [] }, obst=o.rotas?[]:null;
     function rotulo(t,x,y,tam){
       if(obst)obst.push({x:x,y:y,rx:Math.max(tam*.38,String(t).length*tam*.35)+3,ry:tam*.55+3,peso:5});
@@ -571,7 +574,7 @@
       if (cu && ordem === 1) { DM.cunha(ctx, cu[1], cu[2], cu[0], P.texto, Math.max(3.5, esc * 0.06)); var meio0 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; enc.ligacoes.push({ lig: [p[0], p[1]], x: meio0.x, y: meio0.y, ordem: ordem }); return; }
       ctx.strokeStyle = P.texto; ctx.lineWidth = Math.max(1.8, esc * 0.035);
       for (var i = 0; i < ordem; i++) {
-        var off = (i - (ordem - 1) / 2) * Math.max(5, esc * 0.09);
+        var off = (i - (ordem - 1) / 2) * Math.max(5, escFonte * 0.09);
         ctx.beginPath(); ctx.moveTo(a2.x + nx * off, a2.y + ny * off); ctx.lineTo(b2.x + nx * off, b2.y + ny * off); ctx.stroke();
       }
       var meio = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -644,7 +647,7 @@
       enc.cargas.forEach(function(a){obst.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
       enc.pares.forEach(function(a){obst.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
     }
-    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc, obstaculos:obst, gruposCompactos:gruposCompactos };
+    return { T: T, esc: esc, escFonte:escFonte, ox: ox, oy: oy, encaixes: enc, obstaculos:obst, gruposCompactos:gruposCompactos };
   };
   /* a cunha: cheia (para a FRENTE: estreita no carbono, larga no ligante) ou tracejada (para TRÁS) */
   DM.cunha = function (ctx, p, q, tipo, cor, larg) {
@@ -746,6 +749,17 @@
     var esc = Math.min(maxEsc || 120, (area.w - 2 * fp) / (maxX - minX), (area.h - 2 * fp) / (maxY - minY));
     return { esc: esc, ox: area.x + area.w / 2 - (minX + maxX) / 2 * esc, oy: area.y + area.h / 2 - (minY + maxY) / 2 * esc };
   };
+  /* Adição: encurtar a distância gráfica, sem encolher letras nem apertar
+     ligações duplas. Limite conservador para uma ligação C–H de ~0,70 unidade:
+     os dois raios tipográficos mais uma faixa de traço de 7 px.
+     Se a cena já é pequena, não aplicar redução adicional. */
+  DM.transformarDenso=function(tf,area){
+    var e=tf.esc;if(!Number.isFinite(e)||e<=0)return tf;
+    var fonte=Math.max(13,Math.min(22,e*.3));
+    var fator=Math.min(1,Math.max(.88,(1.24*fonte+7)/(.70*e)));
+    var cx=area.x+area.w/2,cy=area.y+area.h/2;
+    return {esc:e*fator,escFonte:e,ox:cx+(tf.ox-cx)*fator,oy:cy+(tf.oy-cy)*fator};
+  };
   /* as posições a meio caminho (s de 0 a 1) */
   DM.interpolar = function (pa, pb, s) { var out = {}; for (var id in pa) { var b = pb[id] || pa[id]; out[id] = { x: pa[id].x + (b.x - pa[id].x) * s, y: pa[id].y + (b.y - pa[id].y) * s }; } return out; };
   /* os ângulos livres: n itens nos maiores vãos entre as ligações, como os H */
@@ -832,10 +846,10 @@
     }
     return enc;
   };
-  DM.geometriaSetas=function(S,pos,escala,compactacao){
+  DM.geometriaSetas=function(S,pos,escala,compactacao,escFonte){
     var ctx={},noop=function(){};
     ['save','restore','beginPath','closePath','moveTo','lineTo','arc','fill','stroke','fillText','setLineDash'].forEach(function(k){ctx[k]=noop;});
-    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,ox:0,oy:0},rotas:true,compactacao:compactacao});
+    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,escFonte:escFonte,ox:0,oy:0},rotas:true,compactacao:compactacao});
   };
   DM.planejarSetas=function(geo,setas,resolver){
     var obst=(geo.obstaculos||[]).slice();

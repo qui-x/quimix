@@ -57,7 +57,7 @@
     return c;
   }
   /* Evidência imutável: grafo e geometria reais, com origem/destino de cada seta. */
-  function cena(S,pos,setas,escala,abertas,compactar) {
+  function cena(S,pos,setas,escala,abertas,compactar,escFonte) {
     try {
       if (!S || !pos) return null;
       var c=JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
@@ -66,9 +66,15 @@
       var ad=compactar===true||(Number.isFinite(escala)&&escala>0&&escala<=200);
       var DM=Q3.DesenhoMecanismo,comp=null;
       if(ad){c.compactacao=true;c.aguasAbertas=(abertas||[]).slice();comp=DM.compactarAgua(c.S,c.pos,c.setas,c.aguasAbertas);}
+      if(ad&&Number.isFinite(escFonte)&&escFonte>0&&escFonte<=200){
+        if(!(Number.isFinite(escala)&&escala>0&&escala<=200)){
+          var tf=DM.transformarDenso({esc:escFonte,ox:0,oy:0},{x:0,y:0,w:0,h:0});escala=tf.esc;
+        }
+        if(escFonte>=escala-1e-7&&escFonte<=escala/.88+1e-7){c.escalaFonte=escFonte;c.escalaRotas=escala;}
+      }
       if(Number.isFinite(escala)&&escala>0&&escala<=200&&c.setas.length){
         c.escalaRotas=escala;
-        var geo=DM.geometriaSetas(c.S,c.pos,escala,comp);
+        var geo=DM.geometriaSetas(c.S,c.pos,escala,comp,c.escalaFonte);
         c.rotas=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}).map(function(r){return r?[r.original,r.curva,r.antes,r.custo]:null;});
       }
       return c;
@@ -76,7 +82,7 @@
   }
   function cenaAtual(self,setas) {
     var h=self.hist&&self.hist[self.hist.length-1];
-    return h?cena(h.S,h.pos,setas,self.cfg.pref==='ad'?self._escalaRotas():null,self._aguasAbertas,self.cfg.pref==='ad'):null;
+    return h?cena(h.S,h.pos,setas,self.cfg.pref==='ad'?self._escalaRotas():null,self._aguasAbertas,self.cfg.pref==='ad',self.cfg.pref==='ad'?self._escalaFonteRotas():null):null;
   }
   function relAtual(self) {
     var r=QRel.ativo(SIM,BASE,false);
@@ -156,7 +162,7 @@
     this.__relAberta = false;
     if (!this.__auto && this.estado === 'semSetas' && this.mod && this.mod.produto) {
       garantir(this);
-      reg('resultado', resultadoDe(this, this.mod.produto, { semSetas:true, estrutura:cena(this.mod.produto,this.pos[0],[]), explica:this.mod.explica }));
+      reg('resultado', resultadoDe(this, this.mod.produto, { semSetas:true, estrutura:cena(this.mod.produto,this.pos[0],[],null,[],this.cfg.pref==='ad',this.cfg.pref==='ad'?64:null), explica:this.mod.explica }));
     }
   }
   function permitirCarga(args){
@@ -206,16 +212,16 @@
       var o = args[0], self = this;
       if (!o || o.uma || typeof o.aoFim !== 'function') return null;
       var fim=o.aoFim, usadas=this.__relSetas||[], escolha=self.__relEscolha;
-      var n=garantir(self), idRel=self.__relId, motor=cena(o.antes,o.posA,o.setas,self.cfg.pref==='ad'?self._escalaRotas():null,self._aguasAbertas,self.cfg.pref==='ad');
+      var n=garantir(self), idRel=self.__relId, motor=cena(o.antes,o.posA,o.setas,self.cfg.pref==='ad'?self._escalaRotas():null,self._aguasAbertas,self.cfg.pref==='ad',self.cfg.pref==='ad'?self._escalaFonteRotas():null);
       o.aoFim = function () {
         fim.call(this);
         seguro(function () {
           var topo = self.hist[self.hist.length - 1], desc = topo && topo.desc; if (!desc) return;
           if(!relAtual(self)||self.__relId!==idRel||self.__relTent!==n)return;
           reg('passo',{tent:n,n:self.hist.length-1,setas:usadas,resumo:(desc.itens||[]).slice(),estavel:!!desc.estavel,
-            escolha:escolha,motor:motor,depois:cena(topo.S,topo.pos,[],null,[],self.cfg.pref==='ad'),
+            escolha:escolha,motor:motor,depois:cena(topo.S,topo.pos,[],null,[],self.cfg.pref==='ad',self.cfg.pref==='ad'?64:null),
             dH:Number.isFinite(desc.dH)?desc.dH:null,especies:desc.especies||[]});
-          if(desc.estavel)reg('resultado',resultadoDe(self,topo.S,{estrutura:cena(topo.S,topo.pos,[],null,[],self.cfg.pref==='ad')}));
+          if(desc.estavel)reg('resultado',resultadoDe(self,topo.S,{estrutura:cena(topo.S,topo.pos,[],null,[],self.cfg.pref==='ad',self.cfg.pref==='ad'?64:null)}));
         });
       };
       return null;
@@ -385,8 +391,9 @@
       var capturada=Number.isFinite(c.escalaRotas)&&c.escalaRotas>0&&c.escalaRotas<=200;
       legivel=!!(legivel||capturada);
       var escala=capturada?c.escalaRotas:64;
+      var escFonte=Number.isFinite(c.escalaFonte)&&c.escalaFonte>=escala-1e-7&&c.escalaFonte<=Math.min(200,escala/.88+1e-7)?c.escalaFonte:escala;
       var comp=c.compactacao===true?DM.compactarAgua(c.S,c.pos,c.setas,Array.isArray(c.aguasAbertas)?c.aguasAbertas:[]):null;
-      var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:escala,ox:0,oy:0},rotas:legivel,compactacao:comp});
+      var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:escala,escFonte:escFonte,ox:0,oy:0},rotas:legivel,compactacao:comp});
       var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[];
       var plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);}):null;
       c.setas.forEach(function(s,i){
@@ -417,7 +424,7 @@
         // tipográfico, eliminar esse halo; a curva já procura uma rota livre.
         DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,curva,1,legivel?null:P.fundo);ctx.restore();
       });
-      return '<figure class="siro-rel-fig"'+(comp&&comp.grupos.length?' data-siro-aguas="'+comp.grupos[0].n+'"':'')+(legivel&&diagnostico.length?' data-siro-rotas="'+esc(JSON.stringify(diagnostico))+'" data-siro-ajustes="'+ajustes+'"':'')+'><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig"'+(capturada&&escFonte>escala?' data-siro-densidade="'+num(escala/escFonte)+'"':'')+(comp&&comp.grupos.length?' data-siro-aguas="'+comp.grupos[0].n+'"':'')+(legivel&&diagnostico.length?' data-siro-rotas="'+esc(JSON.stringify(diagnostico))+'" data-siro-ajustes="'+ajustes+'"':'')+'><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];

@@ -279,3 +279,19 @@ test('SIRO: cadeia vertical gira rigidamente antes do desenho dos H; anéis não
   assert.equal(DM.eixoCadeia(anel,pos),null);
   assert.equal(JSON.stringify(DM.horizontalizarCadeia(anel,pos)),JSON.stringify(pos));
 });
+
+test('SIRO: densidade reduz até 12% com centro e tipografia preservados',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo,area={x:0,y:0,w:800,h:600};
+  const tf={esc:100,ox:350,oy:250},r=DM.transformarDenso(tf,area);
+  assert.equal(r.esc,88);assert.equal(r.escFonte,100);
+  assert.equal(r.ox,356);assert.equal(r.oy,256);
+  assert.equal(tf.esc,100);
+  const pequeno=DM.transformarDenso({esc:24,ox:350,oy:250},area);
+  assert.equal(pequeno.esc,24);assert.equal(pequeno.escFonte,24);
+  for(const e of [28,40,46,50,64,84,120]){
+    const q=DM.transformarDenso({esc:e,ox:0,oy:0},area);
+    assert.ok(q.esc<=e+1e-7&&q.esc>=.88*e-1e-7);
+    assert.equal(q.escFonte,e);
+    if(q.esc<e-1e-7)assert.ok(.7*q.esc>=1.24*Math.max(13,Math.min(22,e*.3))+7-1e-7);
+  }
+});
