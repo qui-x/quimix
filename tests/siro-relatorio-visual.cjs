@@ -36,7 +36,7 @@ const {execFileSync}=require('node:child_process');
          m._geo=geo;
          m.acao(m.cfg.pref+'-seta2');
          if(!m._acrescentar(f,destinos[0],35)||!m._acrescentar(f,destinos[1],-35))throw Error('Não desenhou escolhas erradas');
-         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas,m.cfg.pref==='ad'?m._escalaRotas():null);
+         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas,m.cfg.pref==='ad'?m._escalaRotas():null,m._aguasAbertas,m.cfg.pref==='ad');
          if(m.acao(m.cfg.pref+'-aplicar')!==false)throw Error('Motor aceitou excesso de elétrons');
          const motivo=m.msg,r=QRel.ativo('SIRO',null,false);
          const recusas=r.registros.filter(x=>x.tipo==='recusa'),ultima=recusas.at(-1);
@@ -175,7 +175,7 @@ const {execFileSync}=require('node:child_process');
     const esquema=await page.locator('.siro-rel-sequencia').evaluate(conferirEsquema);
     assert.ok(esquema.semBordas&&esquema.vetoriais&&esquema.semTexto&&esquema.semNotas&&esquema.semCortes);
     assert.equal(esquema.setas,percurso.previstos);
-    assert.equal(esquema.linhasInversas,nome==='desktop'?Math.floor(grade.linhas/2):0);
+    assert.equal(esquema.linhasInversas,nome==='desktop'&&id!=='adicao'?Math.floor(grade.linhas/2):0);
     const rotas=await page.locator('.siro-rel-sequencia [data-siro-rotas]').evaluateAll(es=>es.flatMap(e=>JSON.parse(e.dataset.siroRotas)));
     if(id==='adicao'){
       assert.ok(rotas.length>0,'Sem roteamento da adição');
@@ -237,7 +237,7 @@ const {execFileSync}=require('node:child_process');
         const esquemaImp=await page.locator('#qrel-print .siro-rel-sequencia').evaluate(conferirEsquema);
         assert.ok(esquemaImp.semBordas&&esquemaImp.vetoriais&&esquemaImp.semTexto&&esquemaImp.semNotas&&esquemaImp.semCortes,'Esquema impresso divergente');
         assert.equal(esquemaImp.setas,percurso.previstos);
-        assert.equal(esquemaImp.linhasInversas,Math.floor(grade.linhas/2));
+        assert.equal(esquemaImp.linhasInversas,id==='adicao'?0:Math.floor(grade.linhas/2));
         console.log('esquema-impresso',JSON.stringify({id,marcado,...esquemaImp}));
         const arquivo='siro-capturas/'+id+'-relatorio'+(marcado?'-com-opcional':'')+'.pdf';
         await page.pdf({path:arquivo,format:'A4',printBackground:true,preferCSSPageSize:true});
@@ -285,6 +285,25 @@ const {execFileSync}=require('node:child_process');
        const basePos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false);
        verifica(m.mod.inicio,basePos,'inicial');
        let etapa=0;
+       if(modelo==='hidratacao'){
+         const S=m.hist[0].S,pos=m.hist[0].pos,aguas=DM.aguasLivres(S),antes=JSON.stringify([S,pos]);
+         if(aguas.length<2)throw Error('Fixture não possui águas livres');
+         const cv=document.createElement('canvas');cv.width=W;cv.height=H;const ctx=cv.getContext('2d');
+         const capturar=(sufixo)=>{ctx.fillStyle=Q3.Desenho.paleta().fundo;ctx.fillRect(0,0,W,H);m.desenhar(ctx,W,H);bancadas.push({etapa:sufixo,png:cv.toDataURL('image/png').split(',')[1]});};
+         // Renderizar antes de gravar a posição: a primeira orientação da tela é legítima.
+         capturar('compactada');
+         if(m._geo.gruposCompactos[0].n!==aguas.length)throw Error('Agrupamento inicial incorreto');
+         const estado=JSON.stringify(m.hist[0].S),ids=aguas[0].ids;
+         if(!m.acao('ad-agua:'+aguas[0].id))throw Error('Expansão individual falhou');
+         capturar('uma-expandida');
+         if(!ids.every(id=>m._geo.encaixes.atomos.some(x=>x.at===id)))throw Error('Água expandida sem encaixes');
+         if(!m.acao('ad-agua:todas'))throw Error('Expansão coletiva falhou');
+         capturar('expandida');
+         if(m._geo.gruposCompactos.length)throw Error('Águas ainda compactas');
+         if(!m.acao('ad-agua:todas'))throw Error('Recompactação falhou');
+         capturar('recompactada');
+         if(JSON.stringify(m.hist[0].S)!==estado)throw Error('Expansão alterou química');
+       }
        for(const p of m.mod.passos||[]){
          etapa++;
          m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2?.35:-.35}));
@@ -305,6 +324,8 @@ const {execFileSync}=require('node:child_process');
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
          if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
+         const comp=DM.compactarAgua(escolha.S,escolha.pos,escolha.setas,escolha.aguasAbertas);
+         if(!escolha.compactacao||comp.grupos.length!==m._geo.gruposCompactos.length)throw Error('Compactação divergente da bancada');
          const fig=new DOMParser().parseFromString(RelatorioSIRO.figura(escolha,'paridade',QRel.esc),'text/html').querySelector('[data-siro-rotas]');
          if(!fig||JSON.parse(fig.dataset.siroRotas).some((r,i)=>Math.abs(Number(r[1])-curvas[i])>.001))throw Error('SVG divergiu da bancada');
        }
@@ -344,6 +365,7 @@ const {execFileSync}=require('node:child_process');
        if(tipo==='setas'){
          assert.ok(await doc.locator('.siro-rel-instrucao-setas').count()>0);
          assert.equal(await doc.locator('[data-siro-rotas]').count(),0,'Lacuna de setas revelou trajetórias');
+         assert.equal(await doc.locator('[data-siro-quadro="etapa"] [data-siro-aguas]').count(),0,'Compactação revelou a espécie da resposta');
        }else{
          const rotas=await doc.locator('[data-siro-rotas]').evaluateAll(es=>es.flatMap(e=>JSON.parse(e.dataset.siroRotas)));
          for(const [a,b,antes,depois] of rotas){assert.equal(Math.sign(Number(a)),Math.sign(Number(b)));assert.ok(Number(depois)<=Number(antes)+.001);}
@@ -351,6 +373,8 @@ const {execFileSync}=require('node:child_process');
        }
        if(tipo==='intermediario')assert.ok(await doc.locator('[data-siro-lacuna="intermediario"]').count()>0);
        assert.ok(await doc.locator('.siro-rel-svg').count()>0);
+       if(modelo==='hidratacao'&&tipo==='texto')assert.ok(await doc.locator('[data-siro-aguas="2"]').count()>0,'Atividade sem grupo de duas águas');
+       assert.equal(await doc.locator('.siro-rel-linha-inversa').count(),0,'Ordem de leitura invertida');
        await doc.locator('.siro-rel-sequencia').screenshot({path:'siro-capturas/'+nome+'-atividade-'+modelo+'-'+tipo+'.png'});
        if(nome==='desktop'){
          await page.evaluate(()=>{window.print=()=>{};});

@@ -434,10 +434,43 @@
   /* ══ O DESENHO ═══════════════════════════════════════════════════
      desenhar(ctx, S, pos, area, P, o) → { T(id) na tela, encaixes: { pares, ligacoes, atomos } }
      o: { setas: [...], realce: { at: id } (a fonte escolhida no modo toque), fantasma: {de, x, y} (a seta sendo arrastada) } */
+  /* Compactação puramente visual: nesta fase, só água neutra livre.
+     Não altera S, pos nem os identificadores dos átomos. Sem usar gabarito. */
+  DM.aguasLivres=function(S){
+    var Mc=M();
+    return Mc.componentes(S).filter(function(c){
+      if(c.length!==3)return false;
+      var o=c.filter(function(id){return S.at[id].el==='O';});
+      if(o.length!==1||c.some(function(id){return Mc.carga(S,id)!==0||Mc.radical(S,id)||S.at[id].hImp;}))return false;
+      return c.filter(function(id){return id!==o[0];}).every(function(id){return S.at[id].el==='H'&&S.lig[Mc.chaveLig(o[0],id)]===2;});
+    }).map(function(c){return {id:c.filter(function(id){return S.at[id].el==='O';})[0],ids:c.slice()};}).sort(function(a,b){return a.id.localeCompare(b.id);});
+  };
+  DM.compactarAgua=function(S,pos,setas,expandidas){
+    var usados={},escolhidas=expandidas||[],ocultos={},grupos=[];
+    (setas||[]).forEach(function(s){[s.de,s.para].forEach(function(e){if(!e)return;(e.at?[e.at]:e.lig||[]).forEach(function(id){usados[id]=true;});});});
+    var aguas=DM.aguasLivres(S).filter(function(c){return c.ids.every(function(id){return pos[id]&&!usados[id];})&&escolhidas.indexOf(c.id)<0;});
+    if(!aguas.length)return {ocultos:ocultos,grupos:grupos};
+    aguas.forEach(function(c){c.ids.forEach(function(id){ocultos[id]=true;});});
+    var vis=Object.keys(pos).filter(function(id){return !ocultos[id];}).map(function(id){return pos[id];});
+    // Fórmula única em faixa livre sob a estrutura, sem acumular moléculas
+    // fora da área útil. O agrupamento guarda a identidade de cada água.
+    if(!vis.length)vis=[pos[aguas[0].id]];
+    var xs=vis.map(function(p){return p.x;}),ys=vis.map(function(p){return p.y;});
+    grupos.push({ids:aguas.map(function(c){return c.id;}),n:aguas.length,texto:(aguas.length>1?aguas.length+' ':'')+'H₂O',
+      x:(Math.min.apply(null,xs)+Math.max.apply(null,xs))/2,y:Math.max.apply(null,ys)+1.65});
+    return {ocultos:ocultos,grupos:grupos};
+  };
+  DM.posVisiveis=function(pos,compactacao){
+    if(!compactacao||!compactacao.grupos.length)return pos;
+    var p={};Object.keys(pos).forEach(function(id){if(!compactacao.ocultos[id])p[id]=pos[id];});
+    compactacao.grupos.forEach(function(g,i){p['~grupo'+i]={x:g.x,y:g.y};});
+    return p;
+  };
   DM.desenhar = function (ctx, S, pos, area, P, o) {
-    o = o || {}; var Mc = M(), ids = Object.keys(S.at).filter(function (id) { return pos[id]; });
+    o = o || {}; var Mc = M(), comp=o.compactacao||{ocultos:{},grupos:[]},ids = Object.keys(S.at).filter(function (id) { return pos[id]&&!comp.ocultos[id]; });
     /* ESTRUTURAL COMPLETA: os H que não reagem (implícitos no sistema) também aparecem, nos maiores espaços livres */
-    var hImp = DM.hImplicitos(S, pos);                                 // a molécula inteira, desviando dos vizinhos
+    var hImp = DM.hImplicitos(S, pos);                                 // mesma geometria interna da molécula
+    Object.keys(comp.ocultos).forEach(function(id){delete hImp[id];});
     /* AS CUNHAS: o carbono sp3 (quatro ligações simples) em perspectiva, como nos livros — dois ligantes no
        plano (os pesados; no CH3 da ponta, também o H oposto), um para a FRENTE (cunha cheia) e um para TRÁS
        (tracejada), no espaço entre os do plano. O carbono da dupla e o carbocátion (sp2) ficam planos.
@@ -462,6 +495,7 @@
     });
     var xs = ids.map(function (id) { return pos[id].x; }), ys = ids.map(function (id) { return pos[id].y; });
     for (var hk in hImp) hImp[hk].forEach(function (q) { xs.push(q.x); ys.push(q.y); });
+    comp.grupos.forEach(function(g){xs.push(g.x);ys.push(g.y);});
     var esc, ox, oy;
     if (o.transform) { esc = o.transform.esc; ox = o.transform.ox; oy = o.transform.oy; }      // o mesmo enquadramento do antes e do depois
     else {
@@ -484,7 +518,7 @@
     ctx.save(); ctx.lineCap = 'round'; if (o.alpha != null) ctx.globalAlpha = o.alpha;
     // as ligações
     Object.keys(S.lig).forEach(function (k) {
-      var p = k.split('|'); if (!pos[p[0]] || !pos[p[1]]) return;
+      var p = k.split('|'); if (!pos[p[0]] || !pos[p[1]]||comp.ocultos[p[0]]||comp.ocultos[p[1]]) return;
       var a = T(p[0]), b = T(p[1]), ordem = S.lig[k] / 2, dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n, nx = -uy, ny = ux;
       var ra = rotulado(p[0]) ? raio : 0, rb = rotulado(p[1]) ? raio : 0;
       var a2 = { x: a.x + ux * ra, y: a.y + uy * ra }, b2 = { x: b.x - ux * rb, y: b.y - uy * rb };
@@ -548,6 +582,14 @@
       }
       enc.atomos.push({ at: id, x: p.x, y: p.y, r: rotulado(id) ? raio : 9 });
     });
+    var gruposCompactos=[];
+    comp.grupos.forEach(function(g){
+      var x=ox+g.x*esc,y=oy+g.y*esc;
+      ctx.fillStyle=P.texto;ctx.font='600 '+fonte.toFixed(1)+'px system-ui, sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(g.texto,x,y);
+      rotulo(g.texto,x,y,fonte);
+      gruposCompactos.push({ids:g.ids.slice(),n:g.n,texto:g.texto,x:x,y:y,r:Math.max(22,g.texto.length*fonte*.34+8)});
+    });
     // o realce da fonte escolhida (modo toque)
     if (o.realce) { var pr = o.realce; ctx.strokeStyle = P.acento; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(pr.x, pr.y, 14, 0, Math.PI * 2); ctx.stroke(); }
     // as setas
@@ -558,7 +600,7 @@
       enc.cargas.forEach(function(a){obst.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
       enc.pares.forEach(function(a){obst.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
     }
-    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc, obstaculos:obst };
+    return { T: T, esc: esc, ox: ox, oy: oy, encaixes: enc, obstaculos:obst, gruposCompactos:gruposCompactos };
   };
   /* a cunha: cheia (para a FRENTE: estreita no carbono, larga no ligante) ou tracejada (para TRÁS) */
   DM.cunha = function (ctx, p, q, tipo, cor, larg) {
@@ -746,10 +788,10 @@
     }
     return enc;
   };
-  DM.geometriaSetas=function(S,pos,escala){
+  DM.geometriaSetas=function(S,pos,escala,compactacao){
     var ctx={},noop=function(){};
     ['save','restore','beginPath','closePath','moveTo','lineTo','arc','fill','stroke','fillText','setLineDash'].forEach(function(k){ctx[k]=noop;});
-    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,ox:0,oy:0},rotas:true});
+    return DM.desenhar(ctx,S,pos,{x:0,y:0,w:1,h:1},{fundo:'#fff',texto:'#142130',acento:'#205f35'},{transform:{esc:escala,ox:0,oy:0},rotas:true,compactacao:compactacao});
   };
   DM.planejarSetas=function(geo,setas,resolver){
     var obst=(geo.obstaculos||[]).slice();

@@ -248,3 +248,17 @@ test('SIRO: organizar adição mantém substrato, distâncias internas e estado 
   assert.ok(r.comparacoes[0].depois<r.comparacoes[0].antes);
   assert.equal(JSON.stringify(r),JSON.stringify(DM.organizarAdicao(S,pos,1.4)));
 });
+
+test('SIRO: águas livres compactadas por identidade, sem esconder átomos usados',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const S={at:{c:{el:'C'},o:{el:'O'},h1:{el:'H'},h2:{el:'H'},p:{el:'O'},h3:{el:'H'},h4:{el:'H'}},lig:{'h1|o':2,'h2|o':2,'h3|p':2,'h4|p':2}};
+  Q3.Mecanismo={componentes:()=>[['c'],['o','h1','h2'],['p','h3','h4']],carga:()=>0,radical:()=>false,chaveLig:(a,b)=>[a,b].sort().join('|')};
+  const pos=Object.fromEntries(Object.keys(S.at).map((id,i)=>[id,{x:i,y:0}]));
+  const antes=JSON.stringify([S,pos]);
+  const comp=DM.compactarAgua(S,pos,[],[]);
+  assert.equal(comp.grupos[0].texto,'2 H₂O');assert.equal(Object.keys(comp.ocultos).length,6);
+  assert.equal(DM.compactarAgua(S,pos,[{de:{at:'p'},para:{at:'c'}}],[]).grupos[0].texto,'H₂O');
+  assert.equal(DM.compactarAgua(S,pos,[],['o']).ocultos.o,undefined);
+  assert.equal(DM.compactarAgua(S,pos,[],['o','p']).grupos.length,0);
+  assert.equal(JSON.stringify([S,pos]),antes);
+});
