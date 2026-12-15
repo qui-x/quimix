@@ -89,6 +89,8 @@ SIGAS.App = class App {
     });
     const hint0 = document.getElementById('canvas-hint');
     if (hint0) hint0.textContent = 'Escolha um modo ao lado e clique em "Ativar" para iniciar a simulação.';
+    this.quick = new SIGAS.QuickControls(this);
+    this.programmed = new SIGAS.ProgrammedTransform(this);
     this.refresh();
     SIGAS.announce(`${this.D.ACRO} carregado. Nenhum modo ativo. Escolha um modo à esquerda e ative-o para começar.`);
     this._last = performance.now();
@@ -323,6 +325,7 @@ SIGAS.App = class App {
      esse caso: refresh(), o hint do canvas e os paineis por modo.
      Mesmo contrato de toggle do SILQ (setMode / clearMode). ── */
   clearMode() {
+    this.programmed?.cancel(false);
     this.mode = null;
     // Cancela qualquer "largada com antecipação" pendente do modo anterior
     // — sem isso, um setTimeout de 2s de um modo já desativado poderia
@@ -357,6 +360,7 @@ SIGAS.App = class App {
   setMode(id, silent) {
     const m = this.D.MODES.find(x => x.id === id);
     if (!m) return;
+    this.programmed?.cancel(false);
     this.mode = m;
     document.querySelectorAll('.panel[data-mode-card]').forEach(panel => {
       const on = panel.dataset.modeCard === id;
@@ -392,7 +396,7 @@ SIGAS.App = class App {
     // No mobile, ativar um modo RECOLHE o bottom sheet de controles (se
     // estiver aberto) em vez de abri-lo — o gatilho libera o canvas
     // inteiro pra tela. Reabrir os controles pra ajustar parâmetros é um
-    // toque no botão 🎛 do cabeçalho, a qualquer momento, inclusive com a
+    // toque no botão de controles do cabeçalho, a qualquer momento, inclusive com a
     // simulação já rodando.
     if (window.innerWidth <= 1100 && typeof window._closeSidebar === 'function') {
       window._closeSidebar();
@@ -459,6 +463,7 @@ SIGAS.App = class App {
       }
       const act = e.target.closest('[data-action]');
       if (act) {
+        if (act.dataset.action === 'tr-reset') this.programmed?.cancel(false);
         this.mech.action(act.dataset.action, act);
         this.refresh();
       }
@@ -493,6 +498,7 @@ SIGAS.App = class App {
     return txt + (inp.dataset.unit ? ' ' + inp.dataset.unit : '');
   }
   _param(k, v) {
+    if (this.programmed?.intercept(k,v)) { this.refresh(); return; }
     const r = this.mech.setParam(k, v) || {};
     if (r.warn) SIGAS.announce(r.warn, 'assertive');
     if (r.say) SIGAS.announce(r.say);
@@ -515,8 +521,31 @@ SIGAS.App = class App {
     grid.querySelectorAll('.seg-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === value)));
   }
 
+  /* A mesma entrada é movida entre referência e manipulação: não há valores duplicados. */
+  _syncTransformControls() {
+    if (this.mode?.id !== 'transform') return;
+    const tipo = this.mech.tr.tipo;
+    const cfg = {
+      isotermica: {ref:'t',variable:'v',law:'Lei de Boyle · P × V = constante',note:'Altere o volume e observe a pressão.'},
+      isobarica: {ref:'p',variable:'t',law:'Lei de Charles · V/T = constante',note:'Altere a temperatura e observe o volume.'},
+      isocorica: {ref:'v',variable:'t',law:'Lei de Gay-Lussac · P/T = constante',note:'Altere a temperatura e observe a pressão.'}
+    }[tipo];
+    if (!cfg) return;
+    const reference = document.getElementById('tr-reference'), variable = document.getElementById('tr-variable');
+    for (const key of ['t','v','p']) {
+      const row = document.getElementById('row-tr-'+key);
+      const target = key === cfg.variable ? variable : reference;
+      if (row.parentElement !== target) target.appendChild(row);
+      row.hidden = key !== cfg.ref && key !== cfg.variable;
+    }
+    document.getElementById('tr-law').textContent=cfg.law;
+    document.getElementById('tr-variable-note').textContent=cfg.note;
+  }
+
   /* ── resultados + rótulo flutuante ── */
   refresh() {
+    this._syncTransformControls();
+    this.programmed?.render();
     const grid = document.getElementById('result-grid');
     const resultPanel = grid ? grid.closest('.panel') : null;
     if (grid) {
@@ -544,6 +573,7 @@ SIGAS.App = class App {
       }
     }
     if (resultPanel) resultPanel.classList.toggle('panel--waiting', !this.mode);
+    this.quick?.sync();
     // INDICADOR DE MODO ATIVO (padrao SILQ): a pilula do topo do canvas
     // so existe quando ha modo ativo. Sem modo, o canvas fica PURO.
     const ind = document.getElementById('mode-indicator');
@@ -591,15 +621,18 @@ SIGAS.App = class App {
   /* ── teclado no canvas: Enter/Espaço = ação primária; setas → mech ── */
   _bindCanvasKeys() {
     this.canvas.addEventListener('keydown', e => {
+      if (this.mode?.id === 'transform' && this.programmed?.isOpen()) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (this.mode && this.mode.primary) {
+          this.programmed?.cancel(false);
           this.mech.action(this.mode.primary);
           this.refresh();
         }
       } else if (this.mode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && this.mech.onArrow) {
         const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
         const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+        if (this.mode.id === 'transform') this.programmed?.cancel(false);
         if (this.mech.onArrow(dx, dy)) {
           e.preventDefault();
           this.refresh();
@@ -665,10 +698,11 @@ SIGAS.App = class App {
     // Sem modo ativo → canvas permanece em branco (nada é desenhado
     // "sozinho"; exige ativação explícita do usuário no painel).
     if (this.mode) {
+      this.programmed?.tick(now);
       // "Largada com antecipação": _modeStartsAt (marcado em setMode) segura
       // o UPDATE por 2s — o desenho continua rodando (mostra o quadro
       // congelado), só a física não avança até o tempo passar.
-      if (now >= this._modeStartsAt) {
+      if (now >= this._modeStartsAt && !this.quickPaused) {
         this.time += dt;
         this.mech.update(dt, this);
       }

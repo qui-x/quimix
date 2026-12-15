@@ -456,7 +456,7 @@
         tip.textContent = etiqueta ? nome + ' · ' + etiqueta.textContent.trim() : nome;
         b.appendChild(tip);
 
-        b._painel = painel; // casa botão↔painel por REFERÊNCIA: metade
+        b._painel = painel; // casa botão e painel por REFERÊNCIA: metade
                             // dos painéis não tem atributo id
         b.addEventListener('click', function () { alternarFlutuante(cfg, painel, b); });
         trilho.appendChild(b);
