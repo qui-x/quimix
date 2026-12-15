@@ -2,6 +2,7 @@
 const {chromium}=require('playwright');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
@@ -91,13 +92,38 @@ const assert=require('node:assert/strict');
     await page.setViewportSize(viewport);
     await page.evaluate(()=>QRel.fechar());
     if(nome==='desktop'){
-      // PDF gerado pelo mesmo DOM e CSS de impressão do programa.
-      await page.evaluate(()=>{window.print=()=>{};const r=QRel.ativo('SIRO',null,false);QRel.imprimir(r.id,'impressao');});
-      await page.waitForSelector('#qrel-print',{state:'attached'});
-      await page.emulateMedia({media:'print'});
-      await page.pdf({path:'siro-capturas/'+id+'-relatorio.pdf',format:'A4',printBackground:true,preferCSSPageSize:true});
-      await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
-      await page.emulateMedia({media:'screen'});
+      assert.equal(percurso.aceitos,percurso.previstos,'Percurso incompleto');
+      assert.ok(percurso.resultado,'Produto final ausente');
+      // Usar o controle real da interface. Conferir ambas as opções no PDF,
+      // inclusive a conclusão no final, em vez de confiar apenas no DOM.
+      for(const marcado of [false,true]){
+        const relId=await page.evaluate(()=>{
+          window.print=()=>{};
+          const r=QRel.ativo('SIRO',null,false);
+          QRel.autoral(r.id,'conclusao','Conclusão de teste: documento integral verificado.');
+          QRel.abrir('SIRO');
+          return r.id;
+        });
+        await page.locator('input[data-siro-recusas]').setChecked(marcado);
+        await page.locator('[data-q="imprimir"]').click();
+        await page.waitForSelector('#qrel-print',{state:'attached'});
+        await page.evaluate(()=>QRel.fechar());
+        await page.emulateMedia({media:'print'});
+        const arquivo='siro-capturas/'+id+'-relatorio'+(marcado?'-com-opcional':'')+'.pdf';
+        await page.pdf({path:arquivo,format:'A4',printBackground:true,preferCSSPageSize:true});
+        const info=execFileSync('pdfinfo',[arquivo],{encoding:'utf8'});
+        const paginas=Number((info.match(/^Pages:\s+(\d+)/m)||[])[1]);
+        const texto=execFileSync('pdftotext',[arquivo,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');
+        assert.ok(paginas>1,'PDF cortado ou sem paginação: '+arquivo);
+        assert.equal(texto.includes('Tentativas e resultados'),marcado);
+        assert.ok(texto.includes((marcado?'4. ':'3. ')+rotulo+' — Registro passo a passo'),'Numeração incorreta');
+        for(let i=1;i<=percurso.previstos;i++)assert.ok(new RegExp('Etapa '+i+'(?![0-9])').test(texto),'Etapa '+i+' ausente do PDF');
+        assert.ok(texto.includes('Resultado observado'),'Resultado ausente do PDF');
+        assert.ok(texto.includes('documento integral verificado.'),'Conclusão cortada no PDF');
+        console.log('pdf-integral',JSON.stringify({id,marcado,paginas,etapas:percurso.previstos,conclusao:true}));
+        await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+        await page.emulateMedia({media:'screen'});
+      }
     }
    }
    await page.close();
