@@ -263,21 +263,45 @@ const {execFileSync}=require('node:child_process');
    }
    // Piloto isolado: as quatro famílias de adição, sem alterar a bateria anterior.
    for(const [reacao,modelo] of [['propeno-hbr','hx'],['propeno-agua','hidratacao'],['eteno-br2','halogenacao'],['propeno-h2','hidrogenacao']]){
-     const fixture=await page.evaluate(({reacao,modelo})=>{
+     const fixture=await page.evaluate(({reacao,modelo,nome})=>{
        QRel.fechar();window.__aceitar=true;
        const mech=window.__siroTeste;mech.setMode('adicao');
        const m=mech.mods.adicao;
        if(!m.carregar(reacao))throw Error('Não carregou '+reacao);
        if(m.mod.naoAvanca)throw Error('Catalisador de fixture não permite avanço');
+       const DM=Q3.DesenhoMecanismo,M=Q3.Mecanismo,layout=[],bancadas=[],W=nome==='mobile'?390:1000,H=700;
+       function verifica(S,pos,antes){
+         const original=JSON.stringify([S,pos]),r=DM.organizarAdicao(S,pos,nome==='mobile'?.65:1.45);
+         if(JSON.stringify([S,pos])!==original)throw Error('Organização alterou registro original');
+         const org=M.organico(S);
+         if(org.some(id=>r.pos[id].x!==pos[id].x||r.pos[id].y!==pos[id].y))throw Error('Substrato deslocado');
+         for(const c of M.componentes(S))for(let i=0;i<c.length;i++)for(let j=i+1;j<c.length;j++){
+           const a=c[i],b=c[j],d=(p)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
+           if(Math.abs(d(r.pos)-d(pos))>1e-7)throw Error('Espécie deformada');
+         }
+         if(r.comparacoes.some(x=>x.depois>x.antes+1e-7))throw Error('Disposição piorou custo local');
+         layout.push({etapa:antes,comparacoes:r.comparacoes});
+       }
+       const basePos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false);
+       verifica(m.mod.inicio,basePos,'inicial');
+       let etapa=0;
        for(const p of m.mod.passos||[]){
+         etapa++;
          m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2?.35:-.35}));
-         const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=700;
-         const ctx=canvas.getContext('2d'),DM=Q3.DesenhoMecanismo,original=DM.seta,curvas=[];
+         const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+         const ctx=canvas.getContext('2d'),P=Q3.Desenho.paleta(),original=DM.seta,curvas=[];
+         // Captura do próprio renderizador da bancada, com a seta já consolidada.
+         ctx.fillStyle=P.fundo;ctx.fillRect(0,0,W,H);
+         m.setas.forEach(s=>s.nasce=performance.now()-1000);
          DM.seta=function(...args){curvas.push(args[7]);return original.apply(this,args);};
-         try{m.desenhar(ctx,1000,700);}finally{DM.seta=original;}
+         try{m.desenhar(ctx,W,H);}finally{DM.seta=original;}
+         bancadas.push({etapa,png:canvas.toDataURL('image/png').split(',')[1]});
          const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
          if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6))throw Error('Bancada não usa o plano comum');
+         const posAntes=JSON.stringify(topo.pos);m.atualizar();
+         if(JSON.stringify(topo.pos)!==posAntes)throw Error('Íon moveu com seta consolidada');
          if(!m.aplicar())throw Error('Passo recusado em '+reacao+': '+m.msg);
+         if(m.anim)verifica(m.anim.depois,m.anim.posB,etapa);
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
          if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
@@ -288,8 +312,11 @@ const {execFileSync}=require('node:child_process');
        if(!d)throw Error('Atividade não disponível: '+reacao);
        QRel.autoral(r.id,'observacoes','TEXTO ORIGINAL DO ALUNO');
        QRel.abrir('SIRO');
-       return {id:r.id,tipos:d.tipos.map(x=>x.id),registros:JSON.stringify(r.registros),produto:r.registros.filter(x=>x.tipo==='resultado').at(-1).produto,modelo};
-     },{reacao,modelo});
+       return {id:r.id,tipos:d.tipos.map(x=>x.id),registros:JSON.stringify(r.registros),produto:r.registros.filter(x=>x.tipo==='resultado').at(-1).produto,modelo,layout,bancadas};
+     },{reacao,modelo,nome});
+     for(const b of fixture.bancadas)fs.writeFileSync('siro-capturas/'+nome+'-bancada-'+modelo+'-etapa-'+b.etapa+'.png',Buffer.from(b.png,'base64'));
+     fs.writeFileSync('siro-capturas/'+nome+'-disposicao-'+modelo+'.json',JSON.stringify(fixture.layout,null,2));
+     console.log('disposicao-adicao',nome,JSON.stringify({modelo,layout:fixture.layout}));
      assert.ok(fixture.tipos.includes('texto')&&fixture.tipos.includes('produto'));
      assert.equal(fixture.tipos.includes('setas'),modelo!=='hidrogenacao');
      assert.ok(await page.locator('[data-qrel-preparar]').count());

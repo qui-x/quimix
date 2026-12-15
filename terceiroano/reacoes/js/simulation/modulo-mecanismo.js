@@ -93,7 +93,22 @@ class ModuloMecanismo {
   /* as posições do começo numa disposição (guardadas até a reação mudar) */
   _iniciais(forma) {
     var c = this._ini || (this._ini = {}), k = String(forma);
-    return c[k] || (c[k] = Q3.DesenhoMecanismo.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false));
+    if(c[k])return c[k];
+    var DM=Q3.DesenhoMecanismo;
+    if(this.cfg.pref==='ad'){
+      // Não usar o alvo da literatura para orientar a bancada do aluno.
+      var p=DM.posicoesIniciais(this.mod.inicio,this.reacao.substrato,false);
+      return c[k]=this._organizarAdicao(this.mod.inicio,p,forma);
+    }
+    return c[k]=DM.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false);
+  }
+  _organizarAdicao(S,pos,forma){
+    if(this.cfg.pref!=='ad')return pos;
+    var a=this._areaUlt,asp=forma?(a&&a.retrato?a.w/a.h:.7):1.45;
+    return Q3.DesenhoMecanismo.organizarAdicao(S,pos,asp).pos;
+  }
+  _posDepois(Sa,Sd,pos,forma){
+    return this._organizarAdicao(Sd,Q3.DesenhoMecanismo.posicoesDepois(Sa,Sd,pos,this._embaixo(forma)),forma);
   }
   /* o jeito embaixo, com a forma da área: o arrumar põe o que sai onde a cena fica mais compacta nela */
   _embaixo(forma) { var a = this._areaUlt; return forma ? { aspecto: a && a.retrato ? a.w / a.h : 0.7 } : false; }
@@ -117,7 +132,7 @@ class ModuloMecanismo {
     for (var id in ini) copia[id] = { x: ini[id].x, y: ini[id].y };   // a atração dos íons mexe nas posições da cena; as guardadas ficam intactas
     this.forma = forma; this._tf = null; this._aspDisp = forma && a && a.retrato ? a.w / a.h : null;   // a forma da área para a qual a cena foi arrumada
     this.pos = [copia];
-    (this.mod.passos || []).forEach(function (p, i) { self.pos.push(DM.posicoesDepois(p.antes, p.depois, self.pos[i], self._embaixo(forma))); });
+    (this.mod.passos || []).forEach(function (p, i) { self.pos.push(self._posDepois(p.antes,p.depois,self.pos[i],forma)); });
   }
   /* a área mudou de forma (o aparelho girou): a reação é redisposta inteira — a literatura e os passos já aplicados
      (as setas desenhadas e não aplicadas continuam: elas apontam para átomos, não para lugares). Embaixo, também
@@ -131,7 +146,7 @@ class ModuloMecanismo {
     if (outraProporcao && this._ini) delete this._ini[String(f)];
     var DM = Q3.DesenhoMecanismo, h = this.hist;
     this._dispor(f);
-    if (h && h.length) { h[0].pos = this.pos[0]; for (var i = 1; i < h.length; i++) h[i].pos = DM.posicoesDepois(h[i - 1].S, h[i].S, h[i - 1].pos, this._embaixo(f)); }
+    if (h && h.length) { h[0].pos = this.pos[0]; for (var i = 1; i < h.length; i++) h[i].pos = this._posDepois(h[i-1].S,h[i].S,h[i-1].pos,f); }
     this.fonteToque = null;
   }
   _passo() { return this.mod && this.mod.passos ? this.mod.passos[this.k] : null; }
@@ -339,8 +354,10 @@ class ModuloMecanismo {
       var dd = difA(a, chegada); if (dd < melhor) { melhor = dd; ang = a; }
     }
     if (ang == null) ang = DM.angulosLivres(ocup, 1)[0];
-    tomados.push({ x: pa.x + Math.cos(ang) * dc, y: pa.y + Math.sin(ang) * dc });
-    return { at: alvoAt, de: carregado, x: pa.x + Math.cos(ang) * dc, y: pa.y + Math.sin(ang) * dc };
+    var ponto={x:pa.x+Math.cos(ang)*dc,y:pa.y+Math.sin(ang)*dc};
+    if(this.cfg.pref==='ad')ponto=DM.contatoAdicao(S,pos,ion,carregado,alvoAt,tomados,ponto);
+    tomados.push(ponto);
+    return {at:alvoAt,de:carregado,x:ponto.x,y:ponto.y};
   }
   atualizar() {
     /* A ATRAÇÃO COMO CAMINHO (não só forças, que prendem o íon em bolsões): cada íon livre vai até o ponto de
@@ -348,6 +365,9 @@ class ModuloMecanismo {
        vai direto; átomos no caminho: CONTORNA a molécula por fora, numa órbita, até o caminho reto se abrir.
        Rápido no começo, devagar ao chegar. Nada reage sozinho: a atração só aproxima. */
     if (!this.ativo || this.estado !== 'lab' || this.lit || this.anim || !this.hist.length) { this._tFis = null; return; }
+    // A cena que recebeu uma seta é a cena que será registrada. Não deixar
+    // a atração deslocar automaticamente a espécie durante a escolha.
+    if(this.cfg.pref==='ad'&&(this.setas.length||this.arr||this.fonteToque||this.mov)){this._tFis=null;this._atracoes=[];return;}
     var M = Q3.Mecanismo, DM = Q3.DesenhoMecanismo, topo = this.hist[this.hist.length - 1], S = topo.S, pos = topo.pos, self = this;
     var agora = performance.now(), dt = this._tFis ? Math.min(0.15, (agora - this._tFis) / 1000) : 0.016; this._tFis = agora;
     var ions = this._ionsLivres(S); this._atracoes = []; if (!ions.length) return;
@@ -573,7 +593,7 @@ class ModuloMecanismo {
     if (!r.ok) { this.msg = 'Não acontece: ' + r.erro + '.'; announce(this.msg); this._sync(); return false; }
     if (M.iguais(r.S, topo.S)) { this.msg = 'Nada muda na estrutura.'; this._sync(); return false; }
     var veto = this._veto(topo, r); if (veto) { this.msg = veto; announce(this.msg); this._sync(); return false; }   // o que a química permite, mas as condições não (a faísca)
-    var posB = DM.posicoesDepois(topo.S, r.S, topo.pos, this._embaixo(this.forma)), desc = this._descrever(topo.S, r.S), setas = comp.setas; this.nota = '';
+    var posB = this._posDepois(topo.S,r.S,topo.pos,this.forma), desc = this._descrever(topo.S, r.S), setas = comp.setas; this.nota = '';
     if (comp.adicionadas.length) { var tf = comp.adicionadas.length === 1 ? '1 farpa completada' : comp.adicionadas.length + ' farpas completadas'; desc.linhas.unshift([tf]); desc.itens.unshift(tf); }   // as tracejadas
     this.msg = ''; this.setas = [];
     /* NO CELULAR o botão mora na gaveta de baixo, que cobre a cena: ela se recolhe, e as setas começam 2 s depois —

@@ -293,6 +293,144 @@
     return pos;
   };
 
+  /* Adição: a disposição precede as setas. Usar somente o estado químico
+     atual (dupla, cargas, vizinhança), nunca os passos da literatura.
+     As espécies livres só sofrem rotação/translação; o substrato não muda. */
+  DM.regiaoAdicao=function(S,pos){
+    var Mc=M(),org=Mc.organico(S)||[],p=function(id){return pos[id];};
+    function centro(ids){return {x:ids.reduce(function(v,id){return v+p(id).x;},0)/ids.length,y:ids.reduce(function(v,id){return v+p(id).y;},0)/ids.length};}
+    var d=Mc.duplaCC(S);
+    if(d&&p(d.a)&&p(d.b)){
+      var q=centro([d.a,d.b]),dx=p(d.b).x-p(d.a).x,dy=p(d.b).y-p(d.a).y;
+      return {x:q.x,y:q.y,normal:Math.atan2(dy,dx)+Math.PI/2,tipo:'dupla',ids:[d.a,d.b]};
+    }
+    var positivos=org.filter(function(id){return p(id)&&Mc.carga(S,id)>0;});
+    if(!positivos.length)return null;
+    var id=positivos[0],cs=Mc.vizinhos(S,id).filter(function(v){return p(v)&&S.at[v].el==='C';});
+    if(/^(Br|Cl|I)$/.test(S.at[id].el)&&cs.length===2&&Mc.vizinhos(S,cs[0]).indexOf(cs[1])>=0){
+      var c=centro(cs);
+      return {x:c.x,y:c.y,tipo:'ponte',ids:cs,ponte:id,normal:Math.atan2(c.y-p(id).y,c.x-p(id).x)};
+    }
+    return {x:p(id).x,y:p(id).y,tipo:'carga',ids:[id]};
+  };
+  DM.pontosOcupadosAdicao=function(S,pos,ids){
+    var hi=DM.hImplicitos(S,pos),out=[];
+    ids.forEach(function(id){
+      if(!pos[id])return;
+      out.push({x:pos[id].x,y:pos[id].y,id:id});
+      (hi[id]||[]).forEach(function(h){out.push({x:h.x,y:h.y,id:id+'~h'});});
+    });
+    return out;
+  };
+  function distSegmento(q,a,b){
+    var dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy||1;
+    var t=Math.max(0,Math.min(1,((q.x-a.x)*dx+(q.y-a.y)*dy)/L));
+    return Math.hypot(q.x-a.x-t*dx,q.y-a.y-t*dy);
+  }
+  function custoCorredor(reg,alvo,obst){
+    // Reserva uma faixa livre a partir da região, não uma seta-resposta.
+    var c=0;obst.forEach(function(o){
+      if(Math.hypot(o.x-reg.x,o.y-reg.y)<.68)return;
+      var d=distSegmento(o,reg,alvo);
+      if(d<.66)c+=3*Math.pow(.66-d,2);
+    });return c;
+  }
+  DM.organizarAdicao=function(S,pos,aspecto){
+    var Mc=M(),reg=DM.regiaoAdicao(S,pos),org=Mc.organico(S)||[],out={};
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    var comps=Mc.componentes(S).filter(function(c){return c.every(function(id){return out[id];})&&!c.some(function(id){return org.indexOf(id)>=0;});});
+    if(!reg||!comps.length)return {pos:out,comparacoes:[]};
+    aspecto=Math.max(.55,Math.min(2.2,aspecto||1.45));
+    function ancora(c){
+      // O H de um HX ou de um doador positivo pode ficar voltado à região
+      // da dupla. Todos os H equivalentes e ambos os carbonos seguem disponíveis.
+      var h=c.filter(function(id){return S.at[id].el==='H';});
+      if(reg.tipo==='dupla'&&h.length&&(c.length===2||c.some(function(id){return Mc.carga(S,id)>0;})))return h[0];
+      return c.filter(function(id){return S.at[id].el!=='H';})[0]||c[0];
+    }
+    function prioridade(c){
+      if(reg.tipo==='dupla')return c.some(function(id){return Mc.carga(S,id)>0;})?0:c.length===2?1:2;
+      return c.some(function(id){return Mc.carga(S,id)<0;})?0:1;
+    }
+    comps.sort(function(a,b){return prioridade(a)-prioridade(b)||a[0].localeCompare(b[0]);});
+    var fixos=DM.pontosOcupadosAdicao(S,out,org),reservas=[],comparacoes=[];
+    comps.forEach(function(c,idx){
+      var id=ancora(c),orig=out[id],loc=DM.pontosOcupadosAdicao(S,out,c),mov={};
+      c.forEach(function(k){mov[k]={x:out[k].x-orig.x,y:out[k].y-orig.y};});
+      function transforma(p,alvo,ang){var x=p.x-orig.x,y=p.y-orig.y;return {x:alvo.x+x*Math.cos(ang)-y*Math.sin(ang),y:alvo.y+x*Math.sin(ang)+y*Math.cos(ang)};}
+      function avalia(alvo,ang){
+        var pts=loc.map(function(p){return transforma(p,alvo,ang);}),custo=0,dist=Math.hypot(alvo.x-reg.x,alvo.y-reg.y);
+        pts.forEach(function(p){
+          fixos.forEach(function(q){var d=Math.hypot(p.x-q.x,p.y-q.y);if(d<1.05)custo+=24*Math.pow(1.05-d,2);});
+          reservas.forEach(function(r){var d=distSegmento(p,reg,r);if(d<.68)custo+=8*Math.pow(.68-d,2);});
+        });
+        custo+=custoCorredor(reg,alvo,fixos)*3;
+        // A aproximação anti ao halônio é uma disposição geométrica,
+        // sem decidir o carbono atacado.
+        if(reg.tipo==='ponte'&&idx===0){
+          var alinh=(alvo.x-reg.x)*Math.cos(reg.normal)+(alvo.y-reg.y)*Math.sin(reg.normal);
+          if(alinh<.7)custo+=8*Math.pow(.7-alinh,2);
+        }
+        if(reg.tipo==='dupla'&&idx===0){
+          var angAlvo=Math.atan2(alvo.y-reg.y,alvo.x-reg.x);
+          custo+=.8*(1-Math.abs(Math.cos(angAlvo-reg.normal)));
+        }
+        // Evitar que a própria espécie encubra a região de aproximação.
+        pts.forEach(function(p,i){
+          if(loc[i].id===id)return;
+          var d=distSegmento(p,reg,alvo);
+          if(d<.45&&Math.hypot(p.x-reg.x,p.y-reg.y)<dist-.2)custo+=4*Math.pow(.45-d,2);
+        });
+        var todos=fixos.concat(pts),xs=todos.map(function(p){return p.x;}),ys=todos.map(function(p){return p.y;});
+        var w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
+        custo+=.22*Math.max(w/aspecto,h)+.12*dist+.025*Math.hypot(alvo.x-orig.x,alvo.y-orig.y);
+        return {alvo:alvo,ang:ang,pts:pts,custo:custo};
+      }
+      var inicial=avalia(orig,0),melhor=inicial,baseAng=Number.isFinite(reg.normal)?reg.normal:0;
+      // Candidatos em torno da região inteira. Sem espelhamento nem troca
+      // de átomos. Para as espécies secundárias, reservar espaço adicional.
+      var raios=idx===0?[2.0,2.5,3.0,3.6,4.2]:[2.7,3.3,4.0,4.8,5.6];
+      raios.forEach(function(r){
+        for(var i=0;i<12;i++){
+          var a=baseAng+i*Math.PI/6,alvo={x:reg.x+r*Math.cos(a),y:reg.y+r*Math.sin(a)};
+          for(var j=0;j<(c.length>1?6:1);j++){
+            var t=avalia(alvo,j*Math.PI/3);
+            if(t.custo<melhor.custo-1e-6)melhor=t;
+          }
+        }
+      });
+      c.forEach(function(k){out[k]=transforma(out[k],melhor.alvo,melhor.ang);});
+      fixos=fixos.concat(melhor.pts);reservas.push(melhor.alvo);
+      comparacoes.push({ids:c.slice(),antes:inicial.custo,depois:melhor.custo});
+    });
+    return {pos:out,comparacoes:comparacoes};
+  };
+  /* Ponto de aproximação de um íon já selecionado pela física. A escolha
+     química continua a mesma; consideramos todos os átomos e H do entorno. */
+  DM.contatoAdicao=function(S,pos,ion,carregado,alvo,ocupados,anterior){
+    var reg=DM.regiaoAdicao(S,pos),pa=pos[alvo],pc=pos[carregado];
+    if(!reg||!pa||!pc)return anterior;
+    var ids=Object.keys(pos).filter(function(id){return ion.ids.indexOf(id)<0;});
+    var obst=DM.pontosOcupadosAdicao(S,pos,ids),loc=DM.pontosOcupadosAdicao(S,pos,ion.ids);
+    var centro=reg.tipo==='ponte'&&reg.ponte===alvo?reg:pa,anti=centro===reg;
+    function custo(q){
+      var d=Math.hypot(q.x-pa.x,q.y-pa.y);if(d>3.05)return Infinity;
+      var score=custoCorredor(centro,q,obst)*3+.12*Math.hypot(q.x-pc.x,q.y-pc.y);
+      loc.forEach(function(p){
+        var x=q.x+p.x-pc.x,y=q.y+p.y-pc.y;
+        obst.concat(ocupados||[]).forEach(function(o){var r=Math.hypot(x-o.x,y-o.y);if(r<1.15)score+=25*Math.pow(1.15-r,2);});
+      });
+      if(anti){var a=(q.x-centro.x)*Math.cos(reg.normal)+(q.y-centro.y)*Math.sin(reg.normal);if(a<.8)score+=10*Math.pow(.8-a,2);}
+      return score;
+    }
+    var best={q:anterior,c:custo(anterior)},base=anti?reg.normal:Math.atan2(pc.y-pa.y,pc.x-pa.x);
+    [1.65,1.95,2.25].forEach(function(r){
+      for(var i=0;i<24;i++){var a=base+i*Math.PI/12,q={x:centro.x+r*Math.cos(a),y:centro.y+r*Math.sin(a)},c=custo(q);
+        if(c<best.c-1e-6)best={q:q,c:c};}
+    });
+    return best.q;
+  };
+
   /* ══ O DESENHO ═══════════════════════════════════════════════════
      desenhar(ctx, S, pos, area, P, o) → { T(id) na tela, encaixes: { pares, ligacoes, atomos } }
      o: { setas: [...], realce: { at: id } (a fonte escolhida no modo toque), fantasma: {de, x, y} (a seta sendo arrastada) } */

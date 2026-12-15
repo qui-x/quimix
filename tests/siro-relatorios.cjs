@@ -234,3 +234,17 @@ test('SIRO: rota tipográfica mantém lado e extremos, melhora a folga e não mu
   assert.equal(RelatorioSIRO.rotaSeta(DM,q,-30,obs).curva,-30);
   assert.equal(q.x1,100);
 });
+
+test('SIRO: organizar adição mantém substrato, distâncias internas e estado químico',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const S={at:{a:{el:'C'},b:{el:'C'},h:{el:'H'},x:{el:'Br'}},lig:{'a|b':4,'h|x':2}};
+  const pos={a:{x:0,y:0},b:{x:1,y:0},h:{x:1,y:0.2},x:{x:2,y:0.2}};
+  Q3.Mecanismo={organico:()=>['a','b'],duplaCC:()=>({a:'a',b:'b'}),componentes:()=>[['a','b'],['h','x']],carga:()=>0};
+  DM.hImplicitos=()=>({});
+  const antes=JSON.stringify([S,pos]),r=DM.organizarAdicao(S,pos,1.4);
+  assert.equal(JSON.stringify([S,pos]),antes);
+  assert.equal(JSON.stringify(r.pos.a),JSON.stringify(pos.a));assert.equal(JSON.stringify(r.pos.b),JSON.stringify(pos.b));
+  assert.ok(Math.abs(Math.hypot(r.pos.h.x-r.pos.x.x,r.pos.h.y-r.pos.x.y)-1)<1e-8);
+  assert.ok(r.comparacoes[0].depois<r.comparacoes[0].antes);
+  assert.equal(JSON.stringify(r),JSON.stringify(DM.organizarAdicao(S,pos,1.4)));
+});
