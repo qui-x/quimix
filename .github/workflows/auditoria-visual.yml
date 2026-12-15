@@ -1,4 +1,4 @@
-name: Auditoria de mecanicas QuimiX
+name: Auditoria interativa QuimiX
 on:
   push:
     branches:
@@ -8,15 +8,18 @@ permissions:
   contents: read
 jobs:
   screenshots:
-    name: Capturas (${{ matrix.browser }})
+    name: Mecânicas (${{ matrix.browser }} / ${{ matrix.profile }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        profile: [desktop, mobile]
     env:
       AUDIT_BROWSER: ${{ matrix.browser }}
-    timeout-minutes: 55
+      AUDIT_PROFILE: ${{ matrix.profile }}
+      AUDIT_VIDEO: '1'
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,7 +29,9 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Capturar bancadas sem onboarding
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          node --check tests/auditoria-visual.cjs
+      - name: Capturar bancadas e gravar interacoes
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/quimix-server.log 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
@@ -35,7 +40,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-mecanicas-${{ matrix.browser }}
+          name: quimix-mecanicas-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/mecanicas/
           if-no-files-found: warn
           retention-days: 14
@@ -43,7 +48,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-construcao-${{ matrix.browser }}
+          name: quimix-construcao-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/construcao/
           if-no-files-found: warn
           retention-days: 14
@@ -51,7 +56,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-referencia-${{ matrix.browser }}
+          name: quimix-referencia-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/referencia/
           if-no-files-found: warn
           retention-days: 14
@@ -59,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-diagnostico-${{ matrix.browser }}
+          name: quimix-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/diagnostico/
           if-no-files-found: warn
           retention-days: 14
@@ -67,7 +72,23 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-manifesto-${{ matrix.browser }}
+          name: quimix-manifesto-${{ matrix.browser }}-${{ matrix.profile }}
           path: audit-quimix/manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar videos de interacao
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-videos-${{ matrix.browser }}-${{ matrix.profile }}
+          path: audit-quimix/videos/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar gravacoes de diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-video-diagnostico-${{ matrix.browser }}-${{ matrix.profile }}
+          path: audit-quimix/video-diagnostico/
           if-no-files-found: warn
           retention-days: 14
