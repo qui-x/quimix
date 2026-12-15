@@ -176,6 +176,12 @@ const {execFileSync}=require('node:child_process');
     assert.ok(esquema.semBordas&&esquema.vetoriais&&esquema.semTexto&&esquema.semNotas&&esquema.semCortes);
     assert.equal(esquema.setas,percurso.previstos);
     assert.equal(esquema.linhasInversas,nome==='desktop'?Math.floor(grade.linhas/2):0);
+    const rotas=await page.locator('.siro-rel-sequencia [data-siro-rotas]').evaluateAll(es=>es.flatMap(e=>JSON.parse(e.dataset.siroRotas)));
+    if(id==='adicao'){
+      assert.ok(rotas.length>0,'Sem roteamento da adição');
+      for(const [a,b,antes,depois] of rotas){assert.equal(Math.sign(Number(a)),Math.sign(Number(b)));assert.ok(Number(depois)<=Number(antes)+.001);}
+      console.log('rotas-adicao',nome,JSON.stringify(rotas));
+    }else assert.equal(rotas.length,0,'Roteamento deve permanecer isolado da adição');
     console.log('esquema-limpo',nome,JSON.stringify({id,...esquema}));
     await page.locator('.siro-rel-sequencia').screenshot({path:'siro-capturas/'+nome+'-'+id+'-esquema.png'});
     console.log('grade',nome,JSON.stringify({id,...grade}));
@@ -298,7 +304,14 @@ const {execFileSync}=require('node:child_process');
          assert.equal(await doc.locator('[data-siro-lacuna="produto"]').count(),1);
          assert.ok(!(await doc.innerText()).includes(fixture.produto),'Produto vazou na atividade');
        }
-       if(tipo==='setas')assert.ok(await doc.locator('.siro-rel-instrucao-setas').count()>0);
+       if(tipo==='setas'){
+         assert.ok(await doc.locator('.siro-rel-instrucao-setas').count()>0);
+         assert.equal(await doc.locator('[data-siro-rotas]').count(),0,'Lacuna de setas revelou trajetórias');
+       }else{
+         const rotas=await doc.locator('[data-siro-rotas]').evaluateAll(es=>es.flatMap(e=>JSON.parse(e.dataset.siroRotas)));
+         for(const [a,b,antes,depois] of rotas){assert.equal(Math.sign(Number(a)),Math.sign(Number(b)));assert.ok(Number(depois)<=Number(antes)+.001);}
+         console.log('rotas-atividade',nome,JSON.stringify({modelo,tipo,rotas}));
+       }
        if(tipo==='intermediario')assert.ok(await doc.locator('[data-siro-lacuna="intermediario"]').count()>0);
        assert.ok(await doc.locator('.siro-rel-svg').count()>0);
        await doc.locator('.siro-rel-sequencia').screenshot({path:'siro-capturas/'+nome+'-atividade-'+modelo+'-'+tipo+'.png'});

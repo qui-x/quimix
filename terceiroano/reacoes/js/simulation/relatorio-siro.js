@@ -366,7 +366,64 @@
     }).join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" class="siro-rel-svg" role="img" aria-label="'+esc(legenda)+'" viewBox="'+[x,y,w,h].map(num).join(' ')+'" width="'+num(w)+'" height="'+num(h)+'" style="display:block;width:auto;height:auto;max-width:100%;margin:auto;background:#fff"><rect x="'+num(x)+'" y="'+num(y)+'" width="'+num(w)+'" height="'+num(h)+'" fill="#fff"/>'+corpo+'</svg>';
   };
-  function figura(c,legenda,esc,compacta){
+  /* Roteamento exclusivamente tipográfico. As coordenadas de origem e destino,
+     o par escolhido, o sentido da curva e n (par/farpa) permanecem imutáveis.
+     Usar também os H implícitos efetivamente desenhados, e não só S.at. */
+  function obstaculosSetas(ctx,geo){
+    var out=[];
+    ctx.elementos.forEach(function(e){
+      if(e.tag!=='text')return;
+      var a=e.attrs,tam=Number(a['font-size']);
+      out.push({x:Number(a.x),y:Number(a.y),rx:Math.max(tam*.38,String(e.txt).length*tam*.35)+3,ry:tam*.55+3,peso:5});
+    });
+    (geo.encaixes.cargas||[]).forEach(function(a){out.push({x:a.x,y:a.y,rx:10,ry:10,peso:5});});
+    (geo.encaixes.pares||[]).forEach(function(a){out.push({x:a.x,y:a.y,rx:7,ry:7,peso:2});});
+    // Amostrar os segmentos das ligações e cunhas já efetivamente desenhadas.
+    ctx.elementos.forEach(function(e){
+      if(e.tag!=='path'||e.attrs.fill==='#fff'||!e.attrs.d||e.attrs.d.indexOf(' A')>=0)return;
+      var coords=e.attrs.d.match(/[ML]-?[0-9.]+ -?[0-9.]+/g)||[];
+      var pontos=coords.map(function(s){var a=s.slice(1).split(' ');return {x:Number(a[0]),y:Number(a[1])};});
+      for(var i=1;i<pontos.length;i++){
+        var a=pontos[i-1],b=pontos[i],n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/5));
+        for(var j=0;j<=n;j++)out.push({x:a.x+(b.x-a.x)*j/n,y:a.y+(b.y-a.y)*j/n,rx:3.5,ry:3.5,peso:.45});
+      }
+    });
+    return out;
+  }
+  function rotaSeta(DM,q,original,obst){
+    var L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,sinal=original<0?-1:1,mag=Math.abs(original);
+    function pontos(curva){
+      return Array.from({length:41},function(_,i){return DM.pontoNaSeta(q.x0,q.y0,q.x1,q.y1,curva,i/40);});
+    }
+    function custo(pts){
+      var total=0;
+      pts.forEach(function(p,i){
+        if(i===0||i===pts.length-1)return;
+        obst.forEach(function(o){
+          // Só o contato local intencional com o encaixe da seta é permitido.
+          var r0=Math.hypot(o.x-q.x0,o.y-q.y0),r1=Math.hypot(o.x-q.x1,o.y-q.y1);
+          if((r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14))return;
+          var d=Math.hypot((p.x-o.x)/o.rx,(p.y-o.y)/o.ry);
+          if(d<1.15)total+=o.peso*(1.15-d);
+        });
+      });
+      return total;
+    }
+    var ini=pontos(original),antes=custo(ini),melhor={curva:original,pontos:ini,custo:antes};
+    var limite=Math.max(mag,Math.min(110,L*.85+16));
+    var candidatos=[12,18,mag*.5,mag*.7,mag*.85,mag*1.15,mag*1.35,mag*1.6,mag*1.9,limite];
+    for(var j=12;j<=limite;j+=6)candidatos.push(j);
+    candidatos.forEach(function(v){
+      if(v<8||v>limite)return;
+      var curva=sinal*v,pts=pontos(curva),score=custo(pts);
+      // Evitar arcos enormes por uma melhora desprezível. Nunca piorar colisões.
+      if(score+Math.abs(v-mag)*.015<melhor.custo+Math.abs(melhor.curva-original)*.015-1e-7)
+        melhor={curva:curva,pontos:pts,custo:score};
+    });
+    melhor.antes=antes;
+    return melhor;
+  }
+  function figura(c,legenda,esc,compacta,legivel){
     try{
       if(!valida(c)||!window.Q3)throw Error('sem cena');
       var ctx=new ContextoSVG(),DM=Q3.DesenhoMecanismo;
@@ -374,7 +431,7 @@
         elementos:{C:'#142130',H:'#142130',O:'#b3261e',N:'#1d4ed8',F:'#2f6f31',Cl:'#146c34',Br:'#7c4210',I:'#6b21a8',S:'#7a5c00'}};
       // Escala química constante; caixa de saída cresce apenas conforme o desenho real.
       var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:64,ox:0,oy:0}});
-      var inferidas=0,sugeridas=0;
+      var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[],obst=legivel?obstaculosSetas(ctx,geo):[];
       c.setas.forEach(function(s){
         var enc=geo.encaixes;
         if(s.de.at&&Number.isInteger(s.parEscolhido)){
@@ -387,10 +444,21 @@
         var k=s.k;
         if(k==null){k=0.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,0.32*L);inferidas++;}
         if(s.sugerida)sugeridas++;
+        var curva=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
+        if(legivel){
+          var rota=rotaSeta(DM,q,curva,obst);
+          if(Math.abs(rota.curva-curva)>.001)ajustes++;
+          diagnostico.push([curva,rota.curva,rota.antes,rota.custo].map(num));
+          curva=rota.curva;
+          // A próxima seta evita as anteriores também; não modificar encaixes.
+          rota.pontos.slice(3,-3).forEach(function(p){obst.push({x:p.x,y:p.y,rx:4,ry:4,peso:1.2});});
+        }
         ctx.save();if(s.completada)ctx.setLineDash([5,4]);
-        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,(k>=0?1:-1)*Math.max(18,Math.abs(k)*L),1,P.fundo);ctx.restore();
+        // O halo branco do canvas apagava letras/traços no papel. No piloto
+        // tipográfico, eliminar esse halo; a curva já procura uma rota livre.
+        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,curva,1,legivel?null:P.fundo);ctx.restore();
       });
-      return '<figure class="siro-rel-fig"><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
+      return '<figure class="siro-rel-fig"'+(legivel&&diagnostico.length?' data-siro-rotas="'+esc(JSON.stringify(diagnostico))+'" data-siro-ajustes="'+ajustes+'"':'')+'><div class="siro-rel-molecula">'+ctx.svg(legenda,esc)+'</div><figcaption'+(compacta&&!inferidas&&!sugeridas?' class="siro-rel-legenda-redundante"':'')+'>'+esc(legenda)+(inferidas?' · '+inferidas+' seta(s) sem curvatura registrada: reconstrução automática.':'')+(sugeridas?' · '+sugeridas+' seta(s) sugerida(s) pelo simulador.':'')+'</figcaption></figure>';
     }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
   }
   var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
@@ -437,33 +505,33 @@
   function setaReacao(){
     return '<svg class="siro-rel-seta-reacao" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 16" aria-hidden="true"><path d="M2 8 H53" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M62 8 L50 3.5 L53 8 L50 12.5 Z" fill="currentColor"/></svg>';
   }
-  function quadroHtml(q,esc,cb){
+  function quadroHtml(q,esc,cb,legivel){
     var h='<div class="siro-rel-quadro'+(q.desfeito?' siro-rel-desfeito':'')+'" data-siro-quadro="'+q.tipo+'">';
     if(q.lacuna)return h+'<h5>'+esc(q.titulo||'Complete a estrutura')+'</h5><div class="siro-rel-lacuna" data-siro-lacuna="'+esc(q.lacuna)+'" aria-label="'+esc(q.titulo||'Complete a estrutura')+'"></div></div>';
     if(q.tipo==='inicio')return h+'<h5>Reagentes iniciais</h5>'+figura(q.cena,'Estrutura inicial dos reagentes',esc,true)+'</div>';
     if(q.tipo==='resultado')return h+'<h5>'+(q.final?'Produto final':'Resultado da etapa '+esc(q.n))+(q.desfeito?' (desfeito)':'')+'</h5>'+figura(q.cena,'Estrutura resultante',esc,true)+'</div>';
     var p=q.p;
     h+='<h5>Etapa '+esc(q.n)+(q.desfeito?' (desfeita)':'')+'</h5>';
-    h+=figura(q.cena,q.semSetas?'Estrutura para desenhar setas':'Setas do estudante',esc,true);
+    h+=figura(q.cena,q.semSetas?'Estrutura para desenhar setas':'Setas do estudante',esc,true,legivel);
     if(q.semSetas)h+='<p class="siro-rel-instrucao-setas">Desenhe as setas eletrônicas.</p>';
     if(!q.semSetas&&p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))
-      h+=figura(p.motor,'Motor: setas complementares tracejadas',esc);
+      h+=figura(p.motor,'Motor: setas complementares tracejadas',esc,false,legivel);
     if(cb&&Number.isFinite(p.dH))h+='<p class="siro-rel-energia">ΔH = '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
     return h+'</div>';
   }
   function sequencia(t,esc,cb){
-    return desenharQuadros(quadros(t),esc,cb);
+    return desenharQuadros(quadros(t),esc,cb,t.moduloId==='ad');
   }
-  function desenharQuadros(q,esc,cb){
+  function desenharQuadros(q,esc,cb,legivel){
     var h='<div class="siro-rel-sequencia">';
     for(var i=0;i<q.length;i+=2){
       var a=q[i],b=q[i+1],inversa=Math.floor(i/2)%2===1;
-      h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+(inversa?' siro-rel-linha-inversa':'')+'">'+quadroHtml(a,esc,cb);
-      if(b)h+='<div class="siro-rel-conector" aria-hidden="true">'+(a.liga?setaReacao():'')+'</div>'+quadroHtml(b,esc,cb);
+      h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+(inversa?' siro-rel-linha-inversa':'')+'">'+quadroHtml(a,esc,cb,legivel);
+      if(b)h+='<div class="siro-rel-conector" aria-hidden="true">'+(a.liga?setaReacao():'')+'</div>'+quadroHtml(b,esc,cb,legivel);
       h+='</div>';
       if(b&&b.liga&&i+2<q.length)h+='<div class="siro-rel-continua'+(inversa?' siro-rel-continua-esquerda':'')+'" aria-hidden="true">'+setaReacao()+'</div>';
     }
-    return h+'</div>';
+    return h+'</div>'+(legivel&&/data-siro-ajustes="[1-9]/.test(h)?'<p class="siro-rel-legenda">Curvaturas ajustadas para leitura; origens, destinos e sentidos preservados.</p>':'');
   }
   function transformacoes(t,esc){
     var p=t.passos.map(function(x,i){
@@ -556,7 +624,7 @@
     });
     var h='';
     if(c.incluir.condicoes)h+='<p><strong>Condições:</strong> '+condTxt(t.condicoes,esc)+'</p>';
-    h+=desenharQuadros(q,esc,false);
+    h+=desenharQuadros(q,esc,false,true);
     if(c.tipo!=='produto')h+='<p><strong>Produto observado:</strong> '+esc(r.produto||'—')+(r.formula?' · '+esc(r.formula):'')+'</p>';
     // Explicações, complementos e recusas podem revelar a resposta. Só são
     // selecionáveis em interpretação textual. Não reutilizar a seção completa.
@@ -592,5 +660,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar, quadros:quadros };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar, quadros:quadros, rotaSeta:rotaSeta };
 }());

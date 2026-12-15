@@ -222,3 +222,15 @@ test('atividade de análise: só Adição concluída; configuração não altera
   assert.equal(QRel.descritorAtividade(QRel.obter(outro.id)),null);
   assert.equal(QRel.configurarAtividade(outro.id,{}),false);
 });
+
+test('SIRO: rota tipográfica mantém lado e extremos, melhora a folga e não muta a escolha',()=>{
+  const {RelatorioSIRO}=carregar();
+  const DM={pontoNaSeta(x0,y0,x1,y1,k,u){return {x:x0+(x1-x0)*u,y:y0+(y1-y0)*u+4*k*u*(1-u)};}};
+  const q={x0:0,y0:0,x1:100,y1:0},obs=[{x:50,y:30,rx:12,ry:12,peso:5}];
+  const r=RelatorioSIRO.rotaSeta(DM,q,30,obs);
+  assert.ok(r.curva>0);assert.ok(r.custo<r.antes);
+  assert.equal(r.pontos[0].x,0);assert.equal(r.pontos[40].x,100);
+  assert.equal(r.pontos[0].y,0);assert.equal(r.pontos[40].y,0);
+  assert.equal(RelatorioSIRO.rotaSeta(DM,q,-30,obs).curva,-30);
+  assert.equal(q.x1,100);
+});
