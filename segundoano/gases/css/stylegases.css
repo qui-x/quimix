@@ -1470,3 +1470,30 @@ body.reduce-motion .canvas-wrap .fps-counter, body.reduce-motion .canvas-wrap .n
  .quick-option input{width:20px;height:20px;accent-color:var(--accent-main);}
  .quick-empty{align-self:center;font-size:.82rem;color:var(--text-secondary);}
 }
+
+/* Transformações: hierarquia de controles na sidebar original. */
+#sidebar-right .tr-panel .panel-body { padding-top:.65rem; gap:.6rem; }
+.tr-type { display:grid; grid-template-columns:1fr; gap:.3rem; }
+.tr-type .seg-btn { display:flex; justify-content:space-between; align-items:center; gap:.4rem; text-align:left; min-height:38px; padding:.45rem .6rem; }
+.tr-type .seg-btn span { font-weight:650; }
+.tr-type .seg-btn small { color:inherit; font-size:.66rem; opacity:.85; white-space:nowrap; }
+.tr-law { margin:0; font-size:.72rem; line-height:1.4; color:var(--text-secondary); }
+.tr-control-group { display:flex; flex-direction:column; gap:.45rem; }
+.tr-control-group + .tr-control-group { border-top:1px solid var(--border); padding-top:.65rem; margin-top:.2rem; }
+.tr-group-label { display:flex; align-items:center; gap:.4rem; font-size:.76rem; font-weight:700; color:var(--text-primary); }
+.tr-group-label svg { flex:none; width:1em; height:1em; }
+.tr-group-note { color:var(--text-secondary); margin:0; font-size:.68rem; line-height:1.45; }
+#tr-reference,#tr-variable { display:flex; flex-direction:column; gap:.5rem; }
+#sidebar-right .tr-control[hidden] { display:none!important; }
+#sidebar-right .tr-slider { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.15rem .5rem; align-items:center; }
+#sidebar-right .tr-slider label { display:flex; align-items:center; gap:.35rem; font-size:.72rem; min-width:0; }
+#sidebar-right .tr-slider label svg { flex:none; }
+#sidebar-right .tr-slider output { grid-column:2; grid-row:1; font-size:.75rem; }
+#sidebar-right .tr-slider input { grid-column:1/-1; grid-row:2; margin:0; height:26px; }
+.tr-manipulation .tr-group-label { color:var(--accent-main); }
+.tr-reset { width:100%; display:flex; justify-content:center; align-items:center; gap:.4rem; }
+@media(max-width:1100px) {
+ #sidebar-right .tr-type .seg-btn { min-height:44px; }
+ #sidebar-right .tr-slider input { height:44px; }
+ #sidebar-right .tr-reset { min-height:44px; }
+}
