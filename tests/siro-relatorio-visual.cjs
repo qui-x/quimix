@@ -1,4 +1,4 @@
-// Gera capturas reais do relatório a partir de experiências de teste no motor do SIRO.
+// Capturas independentes: um experimento por relatório, SVG e curvaturas assinadas.
 const {chromium}=require('playwright');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
@@ -10,37 +10,54 @@ const assert=require('node:assert/strict');
    const page=await browser.newPage({viewport,deviceScaleFactor:1});
    await page.goto('http://127.0.0.1:8765/terceiroano/reacoes/index.html',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>typeof Mech==='function'&&window.QRel&&window.RelatorioSIRO);
-   const dados=await page.evaluate(()=>{
-    const mech=new Mech(window.SIM_DATA), out=[];
-    for(const id of ['adicao','eliminacao','substituicao','combustao']){
+   await page.evaluate(()=>{window.__siroTeste=new Mech(window.SIM_DATA);window.__confirmacoes=[];window.__aceitar=true;window.confirm=(msg)=>{window.__confirmacoes.push(msg);return window.__aceitar;};});
+   for(const [id,rotulo] of [['adicao','Adição'],['eliminacao','Eliminação'],['substituicao','Substituição'],['combustao','Combustão']]){
+    const dados=await page.evaluate(({id})=>{
+     const mech=window.__siroTeste;
+     const anterior=QRel.ativo('SIRO',null,false);
      mech.setMode(id);
-     const m=mech.mods[id];
-     m.carregar(m.cfg.biblioteca[0].id);
+     const m=mech.mods[id],reacao=m.cfg.biblioteca[0].id;
+     if(anterior&&anterior.registros.length){
+      window.__aceitar=false;
+      if(m.carregar(reacao)!==false||!QRel.obter(anterior.id))throw Error('Cancelamento não preservou relatório');
+      window.__aceitar=true;
+     }
+     if(!m.carregar(reacao))throw Error('Não carregou reação');
+     if(anterior&&anterior.registros.length&&QRel.obter(anterior.id))throw Error('Relatório anterior não foi substituído');
      if(id==='combustao')m.acao('cb-faisca');
-     const p=m.mod.passos&&m.mod.passos[0];
-     if(!p)continue;
-     // Fixture: setas do primeiro passo conhecido, submetidas ao motor real.
-     // Não se afirma tratar de gesto de um aluno real.
-     m.setas=JSON.parse(JSON.stringify(p.setas));
-     const esperado=JSON.stringify(m.setas.map(s=>({n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada})));
+     const p=m.mod.passos[0];
+     // Fixture química conhecida, com lados e curvaturas deliberadamente definidos.
+     // Não confundir com execução de gesto físico no navegador.
+     m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2===0?.35:-.35}));
+     const esperado=JSON.stringify(m.setas.map(s=>({n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada,sugerida:!!s.sugerida})));
      const ok=m.aplicar();
      if(ok&&m.anim)m.acao(m.cfg.pref+'-pular');
-     const r=QRel.ativo('SIRO',null,false);
-     const ultimo=r&&r.registros.filter(x=>x.tipo==='passo').at(-1);
-     out.push({id,ok,estrutura:!!(ultimo&&ultimo.depois),fiel:!!(ultimo&&ultimo.escolha&&JSON.stringify(ultimo.escolha.setas)===esperado)});
-    }
-    QRel.abrir('SIRO');
-    return out;
-   });
-   console.log(nome,JSON.stringify(dados));
-   await page.screenshot({path:'siro-capturas/'+nome+'-01-relatorio.png'});
-   for(const modulo of ['Adição','Eliminação','Substituição','Combustão']){
-    const h=page.locator('.qrel-sec h3').filter({hasText:modulo+' — Registro passo a passo'}).first();
-    if(await h.count()){await h.scrollIntoViewIfNeeded();await page.screenshot({path:'siro-capturas/'+nome+'-'+modulo+'.png'});}
+     const rel=QRel.ativo('SIRO',null,false);
+     const passo=rel.registros.filter(x=>x.tipo==='passo').at(-1);
+     if(rel.registros.filter(x=>x.tipo==='tentativa').length!==1)throw Error('Experimentos misturados');
+     if(!passo||!passo.escolha)throw Error('Sem passo');
+     const fig=RelatorioSIRO.figura(passo.escolha,'teste',QRel.esc);
+     const inversa=JSON.parse(JSON.stringify(passo.escolha));inversa.setas[0].k=-inversa.setas[0].k;
+     if(!fig.includes('<svg')||fig===RelatorioSIRO.figura(inversa,'teste',QRel.esc))throw Error('Sentido da curva não altera SVG');
+     const svgs=()=>Array.from(new DOMParser().parseFromString(QRel.html(rel,'impressao'),'text/html').querySelectorAll('.siro-rel-svg')).map(e=>e.outerHTML).join('');
+     document.body.classList.add('light-mode');const claro=svgs();
+     document.body.classList.remove('light-mode');const escuro=svgs();
+     if(!claro||claro!==escuro)throw Error('Impressão depende do tema');
+     document.body.classList.add('light-mode');
+     QRel.abrir('SIRO');
+     return {id,ok,estrutura:!!passo.depois,fiel:JSON.stringify(passo.escolha.setas)===esperado,curvas:passo.escolha.setas.map(s=>s.k),confirmacoes:window.__confirmacoes.length};
+    },{id});
+    console.log(nome,JSON.stringify(dados));
+    assert.ok(dados.ok&&dados.estrutura&&dados.fiel,'Falha de registro: '+id);
+    assert.ok(await page.locator('.siro-rel-svg').count()>0,'SVG ausente');
+    assert.equal(await page.locator('.siro-rel-fig img').count(),0);
+    if(id==='adicao')await page.screenshot({path:'siro-capturas/'+nome+'-01-relatorio.png'});
+    const h=page.locator('.qrel-sec h3').filter({hasText:rotulo+' — Registro passo a passo'}).first();
+    await h.scrollIntoViewIfNeeded();await page.screenshot({path:'siro-capturas/'+nome+'-'+rotulo+'.png'});
+    const figs=page.locator('.siro-rel-fig');
+    for(let i=0;i<await figs.count();i++)await figs.nth(i).screenshot({path:'siro-capturas/'+nome+'-'+id+'-fig-'+(i+1)+'.png'});
+    await page.locator('.qrel-dialog').evaluate(e=>e.close());
    }
-   const imagens=await page.locator('.siro-rel-fig img').count();
-   assert.ok(imagens>0,'O relatório precisa conter estruturas desenhadas pelo renderizador real');
-   assert.ok(dados.length===4&&dados.every(x=>x.ok&&x.estrutura&&x.fiel),'Cada módulo deve registrar as setas submetidas e a estrutura resultante');
    await page.close();
   }
  }finally{await browser.close();}
