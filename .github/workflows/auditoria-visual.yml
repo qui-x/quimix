@@ -1,4 +1,4 @@
-name: Auditoria visual geral QuimiX
+name: Auditoria de mecanicas QuimiX
 on:
   push:
     branches:
@@ -16,7 +16,7 @@ jobs:
         browser: [chromium, firefox, webkit]
     env:
       AUDIT_BROWSER: ${{ matrix.browser }}
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,28 +26,44 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Capturar rotas e modos
+      - name: Capturar bancadas sem onboarding
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/quimix-server.log 2>&1 &
           for i in {1..30}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           node tests/auditoria-visual.cjs
-      - name: Publicar capturas prioritarias
+      - name: Publicar bancadas e controles
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-prioridade-2ano-3ano-${{ matrix.browser }}
-          path: audit-quimix/prioridade/
+          name: quimix-mecanicas-${{ matrix.browser }}
+          path: audit-quimix/mecanicas/
           if-no-files-found: warn
           retention-days: 14
-      - name: Publicar capturas restantes
+      - name: Publicar paginas em construcao
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-regressao-${{ matrix.browser }}
-          path: audit-quimix/regressao/
+          name: quimix-construcao-${{ matrix.browser }}
+          path: audit-quimix/construcao/
           if-no-files-found: warn
           retention-days: 14
-      - name: Publicar inventario e diagnostico
+      - name: Publicar referencias iniciais
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-referencia-${{ matrix.browser }}
+          path: audit-quimix/referencia/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar falhas de diagnostico
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quimix-diagnostico-${{ matrix.browser }}
+          path: audit-quimix/diagnostico/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Publicar inventario
         if: always()
         uses: actions/upload-artifact@v4
         with:
