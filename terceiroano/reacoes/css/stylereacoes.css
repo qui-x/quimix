@@ -1673,3 +1673,21 @@ body.high-contrast .cb-barra-trilho > span, [data-contrast="true"] .cb-barra-tri
             mask-image: linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
   }
 }
+
+/* SIRO: enquadramento do relatório piloto. Não afeta o núcleo compartilhado. */
+.qrel-dialog[open] {
+  position: fixed; inset: 0; margin: auto;
+  width: min(1120px, 96vw); max-height: 94vh; max-height: 94dvh;
+}
+.qrel-dialog .qrel-corpo { min-height: 0; }
+.siro-rel-fig figcaption { font-size: .8rem; line-height: 1.4; margin-top: .25em; }
+.siro-rel-svg { overflow: visible; }
+@media(max-width:560px) {
+  .qrel-dialog[open] { width: 96vw; max-height: 94dvh; }
+  .qrel-dialog .qrel-corpo { padding-inline: .65rem; }
+}
+@media print {
+  #qrel-print .qrel-sec { break-inside: auto; }
+  #qrel-print .siro-rel-fig { break-inside: avoid; }
+  #qrel-print .siro-rel-svg { max-height: 155mm; }
+}
