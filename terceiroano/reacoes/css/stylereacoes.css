@@ -1691,3 +1691,21 @@ body.high-contrast .cb-barra-trilho > span, [data-contrast="true"] .cb-barra-tri
   #qrel-print .siro-rel-fig { break-inside: avoid; }
   #qrel-print .siro-rel-svg { max-height: 155mm; }
 }
+
+/* Impressão SIRO: liberar o fluxo de páginas que a viewport do laboratório restringe. */
+@media print {
+  html:has(body.qrel-imprimindo), body.qrel-imprimindo {
+    height: auto !important; min-height: 0 !important; max-height: none !important;
+    overflow: visible !important; display: block !important;
+    position: static !important; margin: 0 !important; padding: 0 !important;
+  }
+  body.qrel-imprimindo #qrel-print,
+  body.qrel-imprimindo #qrel-print > .qrel-doc {
+    display: block !important; height: auto !important; max-height: none !important;
+    overflow: visible !important; width: auto !important; position: static !important;
+    break-inside: auto !important;
+  }
+  #qrel-print .qrel-sec h3, #qrel-print .qrel-sec h4 { break-after: avoid; }
+  #qrel-print .siro-rel-fig { page-break-inside: avoid; break-inside: avoid; }
+  #qrel-print .siro-rel-svg { max-width: 100% !important; max-height: 155mm; }
+}
