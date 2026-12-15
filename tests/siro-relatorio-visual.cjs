@@ -255,6 +255,75 @@ const {execFileSync}=require('node:child_process');
       }
     }
    }
+   // Piloto isolado: as quatro famílias de adição, sem alterar a bateria anterior.
+   for(const [reacao,modelo] of [['propeno-hbr','hx'],['propeno-agua','hidratacao'],['eteno-br2','halogenacao'],['propeno-h2','hidrogenacao']]){
+     const fixture=await page.evaluate(({reacao,modelo})=>{
+       QRel.fechar();window.__aceitar=true;
+       const mech=window.__siroTeste;mech.setMode('adicao');
+       const m=mech.mods.adicao;
+       if(!m.carregar(reacao))throw Error('Não carregou '+reacao);
+       if(m.mod.naoAvanca)throw Error('Catalisador de fixture não permite avanço');
+       for(const p of m.mod.passos||[]){
+         m.setas=JSON.parse(JSON.stringify(p.setas)).map((s,i)=>Object.assign(s,{k:i%2?.35:-.35}));
+         if(!m.aplicar())throw Error('Passo recusado em '+reacao+': '+m.msg);
+         if(m.anim)m.acao(m.cfg.pref+'-pular');
+       }
+       const r=QRel.ativo('SIRO',null,false),d=QRel.descritorAtividade(r);
+       if(!d)throw Error('Atividade não disponível: '+reacao);
+       QRel.autoral(r.id,'observacoes','TEXTO ORIGINAL DO ALUNO');
+       QRel.abrir('SIRO');
+       return {id:r.id,tipos:d.tipos.map(x=>x.id),registros:JSON.stringify(r.registros),produto:r.registros.filter(x=>x.tipo==='resultado').at(-1).produto,modelo};
+     },{reacao,modelo});
+     assert.ok(fixture.tipos.includes('texto')&&fixture.tipos.includes('produto'));
+     assert.equal(fixture.tipos.includes('setas'),modelo!=='hidrogenacao');
+     assert.ok(await page.locator('[data-qrel-preparar]').count());
+     // Usar a interface real para configurar e visualizar.
+     await page.locator('[data-qrel-preparar] summary').click();
+     await page.locator('[data-prep-campo="observacoes"]').selectOption('omitir');
+     await page.locator('[data-prep-linhas="analise"]').fill('8');
+     await page.locator('[data-prep-linhas="analise"]').press('Tab');
+     await page.locator('[data-prep-campo="conclusao"]').selectOption('texto');
+     await page.locator('[data-prep-texto="conclusao"]').fill('Orientação do professor: justifique com evidências.');
+     await page.locator('[data-prep-texto="conclusao"]').press('Tab');
+     for(const tipo of fixture.tipos){
+       await page.locator('[data-prep-tipo]').selectOption(tipo);
+       await page.locator('[data-q="previa-atividade"]').click();
+       const doc=page.locator('.qrel-doc[data-modo="analise"]');
+       assert.equal(await doc.count(),1);
+       assert.equal(await doc.locator('[data-qrel-escrita="analise"] .qrel-linha-resposta').count(),8);
+       assert.equal(await doc.locator('[data-qrel-escrita="observacoes"]').count(),0);
+       assert.ok((await doc.innerText()).includes('Orientação do professor'));
+       assert.ok(!(await doc.innerText()).includes('TEXTO ORIGINAL DO ALUNO'));
+       if(tipo==='produto'){
+         assert.equal(await doc.locator('[data-siro-lacuna="produto"]').count(),1);
+         assert.ok(!(await doc.innerText()).includes(fixture.produto),'Produto vazou na atividade');
+       }
+       if(tipo==='setas')assert.ok(await doc.locator('.siro-rel-instrucao-setas').count()>0);
+       if(tipo==='intermediario')assert.ok(await doc.locator('[data-siro-lacuna="intermediario"]').count()>0);
+       assert.ok(await doc.locator('.siro-rel-svg').count()>0);
+       await doc.locator('.siro-rel-sequencia').screenshot({path:'siro-capturas/'+nome+'-atividade-'+modelo+'-'+tipo+'.png'});
+       if(nome==='desktop'){
+         await page.evaluate(()=>{window.print=()=>{};});
+         await page.locator('[data-q="imprimir-atividade"]').click();
+         await page.waitForSelector('#qrel-print',{state:'attached'});
+         await page.emulateMedia({media:'print'});
+         const arquivo='siro-capturas/atividade-'+modelo+'-'+tipo+'.pdf';
+         await page.pdf({path:arquivo,format:'A4',printBackground:true,preferCSSPageSize:true});
+         const texto=execFileSync('pdftotext',[arquivo,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');
+         assert.ok(texto.includes('Atividade de análise experimental')&&texto.includes('Orientação do professor'));
+         assert.ok(!texto.includes('TEXTO ORIGINAL DO ALUNO'));
+         if(tipo==='produto')assert.ok(!texto.includes(fixture.produto));
+         await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+         await page.emulateMedia({media:'screen'});
+       }
+       await page.locator('[data-q="previa-atividade"]').click();
+     }
+     const dados=await page.evaluate(id=>({registros:JSON.stringify(QRel.obter(id).registros),observacoes:QRel.obter(id).autoral.observacoes}),fixture.id);
+     assert.equal(dados.registros,fixture.registros);
+     assert.equal(dados.observacoes,'TEXTO ORIGINAL DO ALUNO');
+     console.log('atividade-adicao',nome,JSON.stringify({modelo,tipos:fixture.tipos,originalPreservado:true}));
+     await page.evaluate(()=>QRel.fechar());
+   }
    await page.close();
   }
  }finally{await browser.close();}

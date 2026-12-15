@@ -99,3 +99,22 @@
   .qrel-dialog[open] { display: block; overflow: auto; }
   .qrel-corpo { overflow: visible; }
 }
+
+/* Preparação pedagógica (opt-in do adaptador). Não muda os modos anteriores. */
+.qrel-preparar { margin:.65rem 0; padding:.65rem .85rem; border:1px solid var(--border,#b8b8b8); border-radius:6px; }
+.qrel-preparar summary { cursor:pointer; font-weight:600; }
+.qrel-preparar .qrel-campo { margin:.45rem 0; }
+.qrel-preparar select { max-width:100%; padding:.35em; color:inherit; background:var(--bg-panel,#eee); border:1px solid var(--border,#999); }
+.qrel-preparar fieldset { border:0; padding:.35rem 0; margin:.55rem 0; min-width:0; }
+.qrel-preparar fieldset > label { display:block; padding:.2em 0; }
+.qrel-prep-campo { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.6rem; }
+.qrel-prep-acoes { display:flex; flex-wrap:wrap; gap:.5rem; }
+.qrel-prep-hint { font-size:.8em; }
+.qrel-escrita { margin:.3em 0; }
+.qrel-linha-resposta { height:1.8em; border-bottom:1px solid currentColor; opacity:.55; break-inside:avoid; }
+@media(max-width:560px){.qrel-prep-campo{grid-template-columns:1fr;gap:0;}}
+@media print{
+  #qrel-print [data-modo="analise"] .qrel-sec { break-inside:auto; }
+  #qrel-print [data-modo="analise"] .qrel-sec h3 { break-after:avoid; }
+  #qrel-print .qrel-linha-resposta { height:6.4mm; border-bottom:.2mm solid #aaa; opacity:1; break-inside:avoid; }
+}

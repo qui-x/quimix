@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'relatorio-core.js'
+      - 'relatorio-core.css'
       - 'terceiroano/reacoes/js/simulation/relatorio-siro.js'
       - 'terceiroano/reacoes/css/stylereacoes.css'
       - 'tests/siro-relatorios.cjs'

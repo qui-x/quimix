@@ -439,18 +439,23 @@
   }
   function quadroHtml(q,esc,cb){
     var h='<div class="siro-rel-quadro'+(q.desfeito?' siro-rel-desfeito':'')+'" data-siro-quadro="'+q.tipo+'">';
+    if(q.lacuna)return h+'<h5>'+esc(q.titulo||'Complete a estrutura')+'</h5><div class="siro-rel-lacuna" data-siro-lacuna="'+esc(q.lacuna)+'" aria-label="'+esc(q.titulo||'Complete a estrutura')+'"></div></div>';
     if(q.tipo==='inicio')return h+'<h5>Reagentes iniciais</h5>'+figura(q.cena,'Estrutura inicial dos reagentes',esc,true)+'</div>';
     if(q.tipo==='resultado')return h+'<h5>'+(q.final?'Produto final':'Resultado da etapa '+esc(q.n))+(q.desfeito?' (desfeito)':'')+'</h5>'+figura(q.cena,'Estrutura resultante',esc,true)+'</div>';
     var p=q.p;
     h+='<h5>Etapa '+esc(q.n)+(q.desfeito?' (desfeita)':'')+'</h5>';
-    h+=figura(q.cena,'Setas do estudante',esc,true);
-    if(p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))
+    h+=figura(q.cena,q.semSetas?'Estrutura para desenhar setas':'Setas do estudante',esc,true);
+    if(q.semSetas)h+='<p class="siro-rel-instrucao-setas">Desenhe as setas eletrônicas.</p>';
+    if(!q.semSetas&&p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))
       h+=figura(p.motor,'Motor: setas complementares tracejadas',esc);
     if(cb&&Number.isFinite(p.dH))h+='<p class="siro-rel-energia">ΔH = '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
     return h+'</div>';
   }
   function sequencia(t,esc,cb){
-    var q=quadros(t),h='<div class="siro-rel-sequencia">';
+    return desenharQuadros(quadros(t),esc,cb);
+  }
+  function desenharQuadros(q,esc,cb){
+    var h='<div class="siro-rel-sequencia">';
     for(var i=0;i<q.length;i+=2){
       var a=q[i],b=q[i+1],inversa=Math.floor(i/2)%2===1;
       h+='<div class="siro-rel-linha'+(!b?' siro-rel-linha-unica':'')+(inversa?' siro-rel-linha-inversa':'')+'">'+quadroHtml(a,esc,cb);
@@ -504,9 +509,73 @@
     return out;
   }
 
+  /* Piloto de atividade docente: somente Adição e somente dados concluídos.
+     Nenhuma cena, resposta autoral ou registro original é alterado. */
+  function adicaoConcluida(rel){
+    var ts=agrupar(rel.registros),t=ts[0];
+    if(ts.length!==1||!t||t.moduloId!=='ad'||!t.resultado||!valida(t.inicial)||!valida(t.resultado.estrutura))return null;
+    if(t.resultado.semSetas)return t;
+    var p=t.vigentes;
+    if(!p.length||!p.every(function(x,i){
+      return valida(x.escolha)&&valida(x.depois)&&mesmoEstado(i?p[i-1].depois:t.inicial,x.escolha);
+    })||!mesmoEstado(p[p.length-1].depois,t.resultado.estrutura))return null;
+    return t;
+  }
+  var OBJETIVOS_ADICAO={
+    hx:'Investigar a adição de um haleto de hidrogênio a um alceno.',
+    hidratacao:'Investigar a adição de água a um alceno e a influência do catalisador.',
+    halogenacao:'Investigar a adição de halogênio a uma ligação dupla.',
+    hidrogenacao:'Comparar a estrutura do alceno antes e após a hidrogenação.'
+  };
+  function atividadeAdicao(rel){
+    var t=adicaoConcluida(rel);if(!t)return null;
+    var tipos=[{id:'texto',label:'Interpretação textual',pergunta:'Explique as alterações nas ligações e justifique o resultado observado.'}];
+    if(!t.resultado.semSetas){
+      tipos.push({id:'setas',label:'Completar setas eletrônicas',pergunta:'Desenhe as setas que representam a movimentação dos elétrons em cada etapa.'});
+      if(t.vigentes.length>1)tipos.push({id:'intermediario',label:'Completar intermediários',pergunta:'Desenhe os intermediários ausentes e explique sua formação.'});
+    }
+    tipos.push({id:'produto',label:'Completar produto final',pergunta:'Desenhe e nomeie o produto obtido e justifique sua formação.'});
+    return {tipos:tipos,proposta:{titulo:t.reacao,objetivo:OBJETIVOS_ADICAO[t.modelo]||'Investigar as alterações estruturais na reação de adição.'},
+      evidencias:[{id:'condicoes',label:'Condições registradas'},{id:'transformacoes',label:'Transformações registradas'},{id:'literatura',label:'Comparação com a literatura'},{id:'recusas',label:'Tentativas recusadas'}]};
+  }
+  function semSetas(c){return c?Object.assign({},c,{setas:[]}):c;}
+  function secoesAtividadeAdicao(rel,ctx){
+    var t=adicaoConcluida(rel),c=ctx.config,esc=ctx.esc;if(!t)return [];
+    var r=t.resultado,q;
+    if(r.semSetas){
+      q=[{tipo:'inicio',cena:semSetas(t.inicial),liga:true},{tipo:'resultado',cena:semSetas(r.estrutura),final:true}];
+    }else{
+      q=quadros(Object.assign({},t,{passos:t.vigentes,pendente:null}));
+    }
+    q=q.map(function(x,i){
+      var y=Object.assign({},x);
+      if(c.tipo==='setas'&&y.tipo==='etapa'){y.cena=semSetas(y.cena);y.semSetas=true;}
+      if(c.tipo==='intermediario'&&i>0&&!y.final){y.lacuna='intermediario';y.titulo='Intermediário '+i;}
+      if(c.tipo==='produto'&&y.final){y.lacuna='produto';y.titulo='Produto final';}
+      return y;
+    });
+    var h='';
+    if(c.incluir.condicoes)h+='<p><strong>Condições:</strong> '+condTxt(t.condicoes,esc)+'</p>';
+    h+=desenharQuadros(q,esc,false);
+    if(c.tipo!=='produto')h+='<p><strong>Produto observado:</strong> '+esc(r.produto||'—')+(r.formula?' · '+esc(r.formula):'')+'</p>';
+    // Explicações, complementos e recusas podem revelar a resposta. Só são
+    // selecionáveis em interpretação textual. Não reutilizar a seção completa.
+    if(c.tipo==='texto'){
+      if(r.semSetas&&r.explica&&c.incluir.transformacoes)h+='<p>'+esc(r.explica)+'</p>';
+      if(c.incluir.transformacoes)h+=transformacoes(Object.assign({},t,{passos:t.vigentes}),esc);
+      if(c.incluir.literatura)h+='<p><strong>Literatura:</strong> '+textoLit(t,esc)+'</p>';
+      if(c.incluir.recusas&&t.recusas.length){
+        h+='<div data-siro-opcional><h4>Tentativas recusadas (opcional)</h4>';
+        t.recusas.forEach(function(x){h+='<p>'+esc(x.motivo)+'</p>'+figura(x.escolha,'Setas da tentativa recusada — não aplicadas',esc);});h+='</div>';
+      }
+    }
+    return [{titulo:'Adição — Evidências para investigação',html:h}];
+  }
   QRel.adaptador(SIM, {
     base: BASE,
-    secoes: secoes
+    secoes: secoes,
+    atividade:atividadeAdicao,
+    secoesAtividade:secoesAtividadeAdicao
   });
 
   /* o botão do cabeçalho */

@@ -191,3 +191,34 @@ test('SIRO: sequência reutiliza intermediário químico e não inventa continui
   assert.equal(separado[0].continua,false);
   assert.equal(separado[0].desfeito,true);
 });
+
+test('atividade de análise: só Adição concluída; configuração não altera dados nem autoria',()=>{
+  const {QRel,RelatorioSIRO}=carregar();
+  const a=RelatorioSIRO.cena({at:{a:{el:'C',nb:0,hImp:2,mol:0}},lig:{}},{a:{x:0,y:0}},[]);
+  const b=RelatorioSIRO.cena({at:{a:{el:'C',nb:0,hImp:3,mol:0}},lig:{}},{a:{x:0,y:0}},[]);
+  const r=QRel.novo('SIRO');
+  QRel.registrar('SIRO','tentativa',{n:1,moduloId:'ad',reacao:'Substrato + reagente',modelo:'hidrogenacao',inicial:a});
+  assert.equal(QRel.descritorAtividade(QRel.obter(r.id)),null);
+  QRel.registrar('SIRO','resultado',{tent:1,semSetas:true,estrutura:b,produto:'SEGREDO_PRODUTO',formula:'SEGREDO_FORMULA'});
+  QRel.autoral(r.id,'analise','SEGREDO_ALUNO');
+  const original=QRel.obter(r.id),d=QRel.descritorAtividade(original);
+  assert.equal(d.tipos.map(x=>x.id).join(','),'texto,produto');
+  assert.ok(QRel.configurarAtividade(r.id,{tipo:'produto',campos:{observacoes:{modo:'omitir'},analise:{modo:'mao',linhas:8},conclusao:{modo:'texto',texto:'<script>Professor</script>'}},incluir:{literatura:true,transformacoes:true,recusas:true}}));
+  const atual=QRel.obter(r.id),h=QRel.html(atual,'analise');
+  assert.doesNotMatch(h,/SEGREDO_PRODUTO|SEGREDO_FORMULA|SEGREDO_ALUNO|<script>/);
+  assert.match(h,/data-siro-lacuna="produto"/);
+  assert.match(h,/data-qrel-escrita="analise" data-linhas="8"/);
+  assert.doesNotMatch(h,/data-qrel-escrita="observacoes"/);
+  assert.match(h,/&lt;script&gt;Professor&lt;\/script&gt;/);
+  assert.deepEqual(atual.registros,original.registros);
+  assert.deepEqual(atual.autoral,original.autoral);
+  assert.match(QRel.html(atual,'impressao'),/SEGREDO_PRODUTO/);
+  const im=QRel.importar(QRel.paraJson(r.id));
+  assert.ok(im.ok);assert.equal(im.relatorio.preparacao.tipo,'produto');
+  assert.match(QRel.html(im.relatorio,'analise'),/data-linhas="8"/);
+  const outro=QRel.novo('SIRO');
+  QRel.registrar('SIRO','tentativa',{n:1,moduloId:'el',inicial:a});
+  QRel.registrar('SIRO','resultado',{tent:1,estrutura:b});
+  assert.equal(QRel.descritorAtividade(QRel.obter(outro.id)),null);
+  assert.equal(QRel.configurarAtividade(outro.id,{}),false);
+});

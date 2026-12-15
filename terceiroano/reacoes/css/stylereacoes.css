@@ -1798,3 +1798,10 @@ body.high-contrast .cb-barra-trilho > span, [data-contrast="true"] .cb-barra-tri
   #qrel-print .siro-rel-notas { font-size:8.5pt; line-height:1.3; }
   #qrel-print .siro-rel-legenda { font-size:8pt; }
 }
+
+/* Lacunas do piloto pedagógico — área de desenho neutra, não um cartão. */
+.siro-rel-lacuna { min-height:100px; width:100%; border-bottom:1px dashed #b0b0b0; }
+.siro-rel-instrucao-setas { text-align:center; font-size:.75rem; }
+@media print {
+  #qrel-print .siro-rel-lacuna { min-height:35mm; border-bottom:.2mm dashed #999; }
+}
