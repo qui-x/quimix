@@ -11,16 +11,16 @@
  function label(ctx,t,x,y,o={}){S.kLabel(ctx,String(t),x,y,{size:12,color:fg(),...o})}
  function rect(ctx,b,fill,stroke,r=8){ctx.save();S.kRound(ctx,b.x,b.y,b.w,b.h,Math.min(r,b.w/2,b.h/2));if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.4;ctx.stroke()}ctx.restore()}
  function line(ctx,x,y,X,Y,col=border(),w=1.5){ctx.save();ctx.strokeStyle=col;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke();ctx.restore()}
- function section(ctx,b,title,sub){rect(ctx,b,null,border(),12);label(ctx,title,b.x+12,b.y+19,{align:'left',bold:true,size:13,maxW:b.w-24});if(sub)label(ctx,sub,b.x+12,b.y+35,{align:'left',color:muted(),size:10,maxW:b.w-24})}
+ function section(ctx,b,title,sub){label(ctx,title,b.x+12,b.y+19,{align:'left',bold:true,size:13,maxW:b.w-24});if(sub)label(ctx,sub,b.x+12,b.y+35,{align:'left',color:muted(),size:10,maxW:b.w-24})}
  function inside(b){return box(b.x+12,b.y+48,b.w-24,b.h-60)}
  function layout(W,H,wideRatio=.62){
-  const pad=clamp(W*.035,10,30), top=40, bottom=48, gap=12, w=W-2*pad,h=Math.max(1,H-top-bottom), narrow=W<620;
+  const pad=clamp(W*.035,10,30), top=48, bottom=30, gap=12, w=W-2*pad,h=Math.max(1,H-top-bottom), narrow=W<620;
   if(narrow){const a=Math.max(1,(h-gap)*.52);return {narrow,a:box(pad,top,w,a),b:box(pad,top+a+gap,w,h-a-gap)}}
   const a=(w-gap)*wideRatio;return {narrow,a:box(pad,top,a,h),b:box(pad+a+gap,top,w-a-gap,h)}
  }
- function header(ctx,W,title,subtitle){label(ctx,title,W/2,12,{size:15,bold:true,maxW:W-24});label(ctx,subtitle,W/2,29,{size:10,color:muted(),maxW:W-24})}
- function footer(ctx,W,H,t){label(ctx,t,W/2,H-26,{size:10,color:muted(),maxW:W-24})}
- function metric(ctx,b,name,val){rect(ctx,b,panel(),border(),7);label(ctx,name,b.x+8,b.y+b.h*.28,{align:'left',size:10,color:muted(),maxW:b.w-16});label(ctx,val,b.x+8,b.y+b.h*.69,{align:'left',size:clamp(b.w*.12,12,21),bold:true,maxW:b.w-16})}
+ function header(ctx,W,title,subtitle){/* O indicador de modo original já identifica o experimento. */}
+ function footer(ctx,W,H,t){/* Informações completas permanecem na barra de resultados. */}
+ function metric(ctx,b,name,val){label(ctx,name,b.x+8,b.y+b.h*.28,{align:'left',size:10,color:muted(),maxW:b.w-16});label(ctx,val,b.x+8,b.y+b.h*.69,{align:'left',size:clamp(b.w*.12,12,21),bold:true,maxW:b.w-16})}
  function metrics(ctx,b,items,cols=2){const g=7,rows=Math.ceil(items.length/cols),w=(b.w-g*(cols-1))/cols,h=(b.h-g*(rows-1))/rows;items.forEach(([k,v],i)=>metric(ctx,box(b.x+(i%cols)*(w+g),b.y+Math.floor(i/cols)*(h+g),w,h),k,v))}
  function tank(ctx,b,T){rect(ctx,b,S.toRgba(S.hex6(C('--accent-cyan','#38bdf8')),.055),glass(),10);line(ctx,b.x+5,b.y+11,b.x+5,b.y+b.h-11,C('--glass','#64748b'),1);line(ctx,b.x+b.w-5,b.y+11,b.x+b.w-5,b.y+b.h-11,C('--glass','#64748b'),1);line(ctx,b.x-5,b.y+b.h+4,b.x+b.w+5,b.y+b.h+4,glass(),3);return box(b.x+7,b.y+7,b.w-14,b.h-14)}
  function particleField(ctx,eng,b,gas,r,time,velocity=false){ctx.save();S.GasVisual.clip(ctx,b);eng.parts.forEach((p,i)=>{const col=velocity?S.speedColor(clamp(Math.hypot(p.vx,p.vy)/(Math.max(1,eng.sigmaT)*3.4),0,1)):gas.cor;S.GasVisual.draw(ctx,p,gas.id,r,time,i,col,{velocity,visualScale:S.GasVisual.adaptiveScale(b,eng.parts.length)})});ctx.restore()}
@@ -34,8 +34,8 @@
   m._cylinder(ctx,cx,top,cw,ch,c.V,50,c.T,app,accent());
   S.kThermo(ctx,a.x+a.w*.10,top+4,ch*.76,c.T-273,-273,327,{escala:false,casas:0,rotulo:false});
   label(ctx,fmt(c.V)+' L',cx,Math.min(a.y+a.h-6,top+ch+13),{bold:true,size:12});
-  const gh=b.h*.46;pressure(ctx,m,box(b.x,b.y,b.w,gh),c.P,null,C('--accent-amber','#d97706'));
-  metrics(ctx,box(b.x,b.y+gh+10,b.w,b.h-gh-10),[['Temperatura',fmt(c.T,0)+' K'],['Volume',fmt(c.V)+' L'],['Matéria',fmt(c.n,2)+' mol'],['Pressão',fmt(c.P,2)+' atm']]);
+  const gh=b.h*.72;pressure(ctx,m,box(b.x,b.y,b.w,gh),c.P,null,C('--accent-amber','#d97706'));
+  label(ctx,fmt(c.T,0)+' K · '+fmt(c.n,2)+' mol',b.x+b.w/2,b.y+b.h*.84,{size:11,maxW:b.w});
   footer(ctx,W,H,'PV = nRT · ajuste as condições nos controles');
  }
  function clapeyron(m,ctx,W,H,app){
@@ -44,22 +44,22 @@
   const cw=a.w*.83,ch=a.h*.78,top=a.y+a.h*.10,cx=a.x+a.w/2,gasH=clamp(Cc.V/50,.15,1)*ch;
   const chamber=box(cx-cw/2,top+ch-gasH,cw,gasH),b2=tank(ctx,chamber,Cc.T);
   const e=Cc.eng,r=clamp(2.6+Math.sqrt(g.M)*.16,3,4.6);e.config({T:Cc.T,M:g.M,r});e.setBox(b2);e.setN(clamp(Math.round(Cc.n*24),5,80));particleField(ctx,e,b2,g,r,app.time);
-  label(ctx,fmt(Cc.V)+' L',cx,top+ch+19,{bold:true});const gh=b.h*.43;pressure(ctx,m,box(b.x,b.y,b.w,gh),c.P,null,g.cor);
-  metrics(ctx,box(b.x,b.y+gh+10,b.w,b.h-gh-10),[['Temperatura',fmt(Cc.T,0)+' K'],['Matéria',fmt(Cc.n,2)+' mol'],['Densidade',fmt(c.d,2)+' g/L'],['Massa',fmt(c.massa,2)+' g']]);
+  label(ctx,fmt(Cc.V)+' L',cx,top+ch+19,{bold:true});const gh=b.h*.72;pressure(ctx,m,box(b.x,b.y,b.w,gh),c.P,null,g.cor);
+  label(ctx,fmt(Cc.T,0)+' K · '+fmt(Cc.n,2)+' mol',b.x+b.w/2,b.y+b.h*.84,{size:11,maxW:b.w});
   footer(ctx,W,H,'Escolha uma das 19 espécies para comparar as propriedades');
  }
  function graham(m,ctx,W,H,app){
-  const G=m.gr,p=clamp(W*.035,10,30),main=box(p,40,W-2*p,Math.max(1,H-88)),a=inside(main);
+  const G=m.gr,p=clamp(W*.035,10,30),main=box(p,48,W-2*p,Math.max(1,H-78)),a=inside(main);
   header(ctx,W,'Difusão de Graham','vₐ / vᵦ = √(Mᵦ / Mₐ)');section(ctx,main,'Tubo experimental','Duas espécies · duas frentes de difusão');
-  const sx=a.x+a.w*.09,tw=a.w*.82,ty=a.y+a.h*.36,th=clamp(a.h*.20,44,110),xa=sx+G.fa*tw,xb=sx+(1-G.fb)*tw;
+  const sx=a.x+a.w*.09,tw=a.w*.82,ty=a.y+a.h*.34,th=clamp(a.h*.17,28,100),xa=sx+G.fa*tw,xb=sx+(1-G.fb)*tw;
   const reservoirs=[[G.a,sx],[G.b,sx+tw]];
-  reservoirs.forEach(([g,x],i)=>{const rr=clamp(a.w*.07,16,38),yy=ty-rr-20;rect(ctx,box(x-rr,yy-rr,rr*2,rr*2),panel(),glass(),rr*.3);S.GasVisual.draw(ctx,{x,y:yy},g.id,9,0,0,g.cor);label(ctx,g.f,x,yy-rr-9,{bold:true,size:13});line(ctx,x,yy+rr,x,ty,glass(),3);rect(ctx,box(x-7,ty-15,14,10),g.cor,glass(),2)});
+  reservoirs.forEach(([g,x],i)=>{const rr=clamp(Math.min(a.w*.07,a.h*.07),12,30),yy=ty-rr-20;rect(ctx,box(x-rr,yy-rr,rr*2,rr*2),panel(),glass(),rr*.3);S.GasVisual.draw(ctx,{x,y:yy},g.id,9,0,0,g.cor);label(ctx,g.f,x,yy-rr-9,{bold:true,size:13});line(ctx,x,yy+rr,x,ty,glass(),3);rect(ctx,box(x-7,ty-15,14,10),g.cor,glass(),2)});
   rect(ctx,box(sx,ty,tw,th),panel(),glass(),th/2);
   ctx.save();S.GasVisual.clip(ctx,box(sx+2,ty+2,tw-4,th-4));ctx.globalAlpha=.13;ctx.fillStyle=G.a.cor;ctx.fillRect(sx,ty,Math.max(0,xa-sx),th);ctx.fillStyle=G.b.cor;ctx.fillRect(xb,ty,Math.max(0,sx+tw-xb),th);ctx.globalAlpha=1;
   if(G.run||G.done)G.seed.forEach((sd,i)=>{const jitter=S.isReduced()?0:Math.sin(app.time*sd.sp+sd.ph)*3,py=ty+8+sd.y*(th-16),ax=sx+sd.s*(xa-sx)+jitter,bx=xb+sd.s*(sx+tw-xb)+jitter;if(ax>=sx&&ax<=xa)S.GasVisual.draw(ctx,{x:ax,y:py},G.a.id,3.4,app.time,i,G.a.cor);if(bx>=xb&&bx<=sx+tw)S.GasVisual.draw(ctx,{x:bx,y:py},G.b.id,3.4,app.time,i+37,G.b.cor)});ctx.restore();
   const ry=ty+th+18;line(ctx,sx,ry,sx+tw,ry,glass());for(let i=0;i<=10;i++){const x=sx+i*tw/10;line(ctx,x,ry,x,ry+(i%5===0?8:4),glass());if(i%5===0)label(ctx,i*10+'%',x,ry+17,{size:10,color:muted()})}
   if(G.done){const x=sx+m._grMeet()*tw,isRing=[G.a.id,G.b.id].sort().join(':')==='hcl:nh3';line(ctx,x,ty-5,x,ty+th+5,isRing?'#ffffff':accent(),4);label(ctx,isRing?'Encontro · NH₄Cl (esquemático)':'Encontro das frentes',a.x+a.w/2,ry+34,{size:11,bold:true,maxW:a.w})}
-  const my=ry+47,mh=Math.max(1,a.y+a.h-my);metrics(ctx,box(a.x,my,a.w,mh),[['Razão vₐ/vᵦ',fmt(Math.sqrt(G.b.M/G.a.M),2)],['Tempo',fmt(G.ta,2)+' s'],['Distância A',fmt(G.fa*100,1)+'%'],['Distância B',fmt(G.fb*100,1)+'%']],W<620?2:4);
+  const my=ry+39,mh=Math.max(1,a.y+a.h-my);metrics(ctx,box(a.x,my,a.w,mh),[['Razão vₐ/vᵦ',fmt(Math.sqrt(G.b.M/G.a.M),2)],['Tempo',fmt(G.ta,2)+' s'],['Distância A',fmt(G.fa*100,1)+'%'],['Distância B',fmt(G.fb*100,1)+'%']],W<620?2:4);
   footer(ctx,W,H,G.run?'Difusão em andamento':G.done?'Frentes encontradas · modelo de Graham':'Selecione os gases e libere pelos controles');
  }
  function histogram(ctx,e,g,b){
