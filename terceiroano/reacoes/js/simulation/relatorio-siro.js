@@ -46,7 +46,7 @@
   /* o número da tentativa em curso, lido do próprio relatório (sobrevive a recarregar a página) */
   function nTent() {
     var r = QRel.ativo(SIM, BASE, false), n = 0;
-    if (r) r.registros.forEach(function (x) { if (x.tipo === 'tentativa') n = x.n; });
+    if (r) r.registros.forEach(function (x) { if (x.tipo === 'tentativa' && Number.isSafeInteger(x.n) && x.n>0) n=Math.max(n,x.n); });
     return n;
   }
   function condicoes(self) {
@@ -55,14 +55,34 @@
     if (self.cfg && self.cfg.pref === 'cb') { c.ar = self.ar === 'pouco' ? 'pouco ar (incompleta)' : 'ar suficiente (completa)'; }
     return c;
   }
+  /* Evidência imutável: grafo e geometria reais, com origem/destino de cada seta. */
+  function cena(S,pos,setas) {
+    try {
+      if (!S || !pos) return null;
+      return JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
+        return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada};
+      })}));
+    } catch(e) { return null; }
+  }
+  function cenaAtual(self,setas) {
+    var h=self.hist&&self.hist[self.hist.length-1];
+    return h?cena(h.S,h.pos,setas):null;
+  }
+  function relAtual(self) {
+    var r=QRel.ativo(SIM,BASE,false);
+    return !!(r&&self.__relAberta&&r.id===self.__relId);
+  }
   /* abre a tentativa na PRIMEIRA ação do aluno desde o último recomeço */
   function garantir(self) {
-    if (self.__relAberta) return self.__relTent;
-    self.__relAberta = true;
+    if (relAtual(self)) return self.__relTent;
+    var rel=QRel.ativo(SIM,BASE,true);
+    self.__relAberta = true; self.__relId=rel.id;
     var n = nTent() + 1; self.__relTent = n;       // o nº fica na instância: cada módulo sabe qual é a SUA tentativa
     reg('tentativa', {
       n: n, modulo: self.cfg.nome, moduloId: self.cfg.pref, reacaoId: self.reacao ? self.reacao.id : null,
-      reacao: self.reacao ? self.reacao.nome : '—', condicoes: condicoes(self)
+      reacao: self.reacao ? self.reacao.nome : '—', condicoes: condicoes(self),
+      modelo:self.reacao&&self.reacao.modelo, substrato:self.reacao&&self.reacao.nomeSubstrato,
+      inicial:cenaAtual(self,[]), passoInicial:self.hist?Math.max(0,self.hist.length-1):0
     });
     return n;
   }
@@ -107,7 +127,7 @@
     this.__relAberta = false;
     if (!this.__auto && this.estado === 'semSetas' && this.mod && this.mod.produto) {
       garantir(this);
-      reg('resultado', resultadoDe(this, this.mod.produto, { semSetas: true }));
+      reg('resultado', resultadoDe(this, this.mod.produto, { semSetas:true, estrutura:cena(this.mod.produto,this.pos[0],[]), explica:this.mod.explica }));
     }
   }
   envolver(ModuloMecanismo, 'carregar', { apos: aoCarregar });
@@ -119,7 +139,7 @@
     apos: function (r, args, antes) {
       if (!r || this.setas.length <= antes) return;
       var n = garantir(this), s = this.setas[this.setas.length - 1];
-      reg('seta', { tent: n, desc: this._descSeta(s), farpa: s.n === 1 });
+      reg('seta', { tent:n, desc:this._descSeta(s), farpa:s.n===1, escolha:cenaAtual(this,this.setas) });
     }
   });
 
@@ -129,11 +149,12 @@
       var self = this, podia = this.estado === 'lab' && !this.lit && !this.anim && this.setas.length > 0;
       var usadas = podia ? this.setas.map(function (s) { return self._descSeta(s); }) : [];
       this.__relSetas = usadas;
-      return { podia: podia, usadas: usadas };
+      this.__relEscolha = podia?cenaAtual(this,this.setas):null;
+      return { podia:podia, usadas:usadas, escolha:this.__relEscolha };
     },
     apos: function (ok, args, pre) {
       if (!pre || !pre.podia) return;
-      if (!ok && this.msg) { reg('recusa', { tent: garantir(this), setas: pre.usadas, motivo: this.msg }); }
+      if (!ok && this.msg) { reg('recusa', { tent: garantir(this), setas:pre.usadas, motivo:this.msg, escolha:pre.escolha }); }
     }
   });
 
@@ -142,14 +163,17 @@
     antes: function (args) {
       var o = args[0], self = this;
       if (!o || o.uma || typeof o.aoFim !== 'function') return null;
-      var fim = o.aoFim, usadas = this.__relSetas || [];
+      var fim=o.aoFim, usadas=this.__relSetas||[], escolha=self.__relEscolha;
+      var n=garantir(self), idRel=self.__relId, motor=cena(o.antes,o.posA,o.setas);
       o.aoFim = function () {
         fim.call(this);
         seguro(function () {
           var topo = self.hist[self.hist.length - 1], desc = topo && topo.desc; if (!desc) return;
-          var n = garantir(self);
-          reg('passo', { tent: n, n: self.hist.length - 1, setas: usadas, resumo: (desc.itens || []).slice(), estavel: !!desc.estavel });
-          if (desc.estavel) reg('resultado', resultadoDe(self, topo.S));
+          if(!relAtual(self)||self.__relId!==idRel||self.__relTent!==n)return;
+          reg('passo',{tent:n,n:self.hist.length-1,setas:usadas,resumo:(desc.itens||[]).slice(),estavel:!!desc.estavel,
+            escolha:escolha,motor:motor,depois:cena(topo.S,topo.pos,[]),
+            dH:Number.isFinite(desc.dH)?desc.dH:null,especies:desc.especies||[]});
+          if(desc.estavel)reg('resultado',resultadoDe(self,topo.S,{estrutura:cena(topo.S,topo.pos,[])}));
         });
       };
       return null;
@@ -162,10 +186,14 @@
       if (!r) return;
       var nome = String(args[0] || ''), pre = this.cfg.pref + '-', a = nome.indexOf(pre) === 0 ? nome.slice(pre.length) : '';
       if (a === 'literatura') { reg('literatura', { tent: garantir(this), evento: 'aberta' }); }
-      else if (a === 'lit-proximo' && this.lit && this.lit.fim) { reg('literatura', { tent: this.__relTent, evento: 'concluida' }); }
-      else if (a === 'desfazer' && this.__relAberta) { reg('seta-desfeita', { tent: this.__relTent }); }
-      else if (a === 'limpar' && this.__relAberta) { reg('setas-limpas', { tent: this.__relTent }); }
-      else if (a === 'voltar' && this.__relAberta) { reg('voltar', { tent: this.__relTent }); }
+      else if (a === 'lit-proximo' && this.lit && this.lit.fim) { reg('literatura',{tent:garantir(this),evento:'concluida'}); }
+      else if (a === 'desfazer' && relAtual(this)) { reg('seta-desfeita',{tent:this.__relTent,escolha:cenaAtual(this,this.setas)}); }
+      else if (a === 'limpar' && relAtual(this)) { reg('setas-limpas',{tent:this.__relTent,escolha:cenaAtual(this,this.setas)}); }
+      else if(a==='voltar'&&relAtual(this)){
+        var h=this.hist[this.hist.length-1];
+        reg('voltar',{tent:this.__relTent,n:this.hist.length-1,escolha:cenaAtual(this,[])});
+        if(h&&h.desc&&h.desc.estavel)reg('resultado',resultadoDe(this,h.S,{estrutura:cenaAtual(this,[])}));
+      }
       else if (a === 'recomecar') { this.__relAberta = false; }
       else if (a.indexOf('cat:') === 0) { this.__relAberta = false; }         // a cena reinicia com o novo catalisador
     }
@@ -186,23 +214,24 @@
   /* junta os registros soltos em "tentativas" — pelo número que cada registro carrega (tent),
      não pela ordem: o aluno pode alternar entre módulos e voltar à tentativa anterior */
   function agrupar(registros) {
-    var tents = [], por = {};
+    var tents=[],por=Object.create(null);
     registros.forEach(function (r) {
-      if (r.tipo === 'tentativa') {
-        var nova = { n: r.n, t: r.t, modulo: r.modulo, reacao: r.reacao, condicoes: r.condicoes || {}, setas: 0, farpas: 0, desfeitas: 0, recusas: [], passos: [],
+      if(!r||typeof r!=='object')return;
+      if(r.tipo==='tentativa'){
+        if(!Number.isSafeInteger(r.n)||r.n<=0||por[r.n])return;
+        var nova = { n: r.n, t: r.t, modulo:r.modulo,moduloId:r.moduloId,modelo:r.modelo,substrato:r.substrato,inicial:r.inicial,passoInicial:r.passoInicial,reacao:r.reacao,condicoes:r.condicoes||{},setas:0,farpas:0,desfeitas:0,recusas:[],passos:[],vigentes:[],pendente:null,
                      literaturaAbertaAntes: null, literatura: 0, resultado: null, faisca: false, voltas: 0 };
         por[r.n] = nova; tents.push(nova); return;
       }
-      var atual = por[r.tent]; if (!atual) return;
-      if (r.tipo === 'seta') { atual.setas += 1; if (r.farpa) atual.farpas += 1; }
-      else if (r.tipo === 'seta-desfeita' || r.tipo === 'setas-limpas') atual.desfeitas += 1;
+      var atual=Number.isSafeInteger(r.tent)?por[r.tent]:null;if(!atual)return;
+      if(r.tipo==='seta'){atual.setas++;if(r.farpa)atual.farpas++;atual.pendente=r.escolha||null;}
+      else if(r.tipo==='seta-desfeita'||r.tipo==='setas-limpas'){atual.desfeitas++;atual.pendente=r.escolha||null;}
       else if (r.tipo === 'recusa') atual.recusas.push(r);
-      else if (r.tipo === 'passo') atual.passos.push(r);
-      else if (r.tipo === 'voltar') atual.voltas += 1;
+      else if(r.tipo==='passo'){atual.passos.push(r);atual.vigentes.push(r);atual.pendente=null;}
+      else if(r.tipo==='voltar'){atual.voltas++;atual.vigentes.pop();atual.resultado=null;atual.pendente=null;}
       else if (r.tipo === 'faisca') atual.faisca = true;
       else if (r.tipo === 'literatura') {
-        atual.literatura += 1;
-        if (atual.literaturaAbertaAntes === null) atual.literaturaAbertaAntes = !atual.resultado;   // consultou ANTES de concluir?
+        if(r.evento==='aberta'){atual.literatura++;atual.pendente=null;if(atual.literaturaAbertaAntes===null)atual.literaturaAbertaAntes=!atual.resultado;}   // consultou ANTES de concluir?
       }
       else if (r.tipo === 'resultado') atual.resultado = r;
     });
@@ -220,57 +249,110 @@
     return (cmp ? cmp + '<br>' : '') + esc(consulta);
   }
 
-  function secaoTabela(tents, esc) {
-    if (!tents.length) return '<p class="qrel-vazio">Nenhuma tentativa registrada ainda. Desenhe setas, aplique-as ou consulte a literatura para começar.</p>';
-    var fim = tents.filter(function (t) { return t.resultado; }), iguais = fim.filter(function (t) { return t.resultado.igualLiteratura === true; });
-    var sint = '<p>' + tents.length + ' tentativa(s); ' + fim.length + ' chegou(aram) a um produto estável'
-      + (fim.length ? ', e ' + iguais.length + ' coincide(m) com a literatura' : '') + '.</p>';
-    var linhas = tents.map(function (t) {
-      var r = t.resultado, prod = r ? esc((r.produto || '—') + (r.formula ? ' · ' + r.formula : '')) + (r.classificacao ? '<br><span class="qrel-chip">' + esc(r.classificacao) + '</span>' : '') : '<span class="qrel-vazio">sem conclusão</span>';
-      return '<tr><td>' + t.n + '</td><td>' + esc(t.modulo) + '</td><td>' + esc(t.reacao) + '</td><td>' + condTxt(t.condicoes, esc) + '</td>'
-        + '<td>' + t.setas + (t.farpas ? ' (' + t.farpas + ' farpa' + (t.farpas > 1 ? 's' : '') + ')' : '') + '</td><td>' + t.recusas.length + '</td><td>' + t.passos.length + '</td><td>' + prod + '</td><td>' + textoLit(t, esc) + '</td></tr>';
-    }).join('');
-    return sint + '<div class="qrel-tabela-rolagem"><table class="qrel-tab"><thead><tr><th>Nº</th><th>Módulo</th><th>Reação</th><th>Condições</th><th>Setas</th><th>Recusas</th><th>Passos</th><th>Produto</th><th>Literatura</th></tr></thead><tbody>' + linhas + '</tbody></table></div>';
+  /* Validação de dados importados antes de renderizar. Nenhum HTML do arquivo é executado. */
+  function valida(c){
+    if(!c||!c.S||!c.S.at||!c.S.lig||!c.pos||!Array.isArray(c.setas)||c.setas.length>128)return false;
+    var ids=Object.keys(c.S.at),ligs=Object.keys(c.S.lig),tem=function(id){return typeof id==='string'&&ids.indexOf(id)>=0;};
+    var inteiro=function(n,min,max){return Number.isInteger(n)&&n>=min&&n<=max;};
+    if(!ids.length||ids.length>256||ligs.length>512)return false;
+    if(!ids.every(function(id){var a=c.S.at[id],p=c.pos[id];return /^[A-Za-z0-9_]{1,40}$/.test(id)&&! /^(constructor|prototype|__proto__)$/.test(id)&&a&&/^(H|C|N|O|F|Cl|Br|I|S|P|B)$/.test(a.el)&&inteiro(a.nb,0,24)&&inteiro(a.hImp,0,8)&&p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<10000&&Math.abs(p.y)<10000;}))return false;
+    if(!ligs.every(function(k){var p=k.split('|');return p.length===2&&p.every(tem)&&inteiro(c.S.lig[k],0,8);}))return false;
+    function extremo(x){return x&&(tem(x.at)||(Array.isArray(x.lig)&&x.lig.length===2&&x.lig.every(tem)));}
+    return c.setas.every(function(s){return s&&(s.n===1||s.n===2)&&extremo(s.de)&&extremo(s.para)&&(s.k==null||Number.isFinite(s.k)&&Math.abs(s.k)<=2);});
   }
-
-  function secaoDetalhe(tents, esc) {
-    if (!tents.length) return '<p class="qrel-vazio">Sem passos para mostrar.</p>';
-    return tents.map(function (t) {
-      var h = '<h4>Tentativa ' + t.n + ' — ' + esc(t.reacao) + '</h4>';
-      if (t.faisca) h += '<p>Faísca acesa.</p>';
-      if (t.passos.length) {
-        h += '<ol class="qrel-lista">' + t.passos.map(function (p) {
-          return '<li><strong>Setas:</strong> ' + (p.setas && p.setas.length ? esc(p.setas.join('; ')) : '—') + '<br><strong>O que aconteceu:</strong> ' + esc((p.resumo || []).join('; ') || '—') + (p.estavel ? ' <span class="qrel-chip">estado estável</span>' : '') + '</li>';
-        }).join('') + '</ol>';
-      } else h += '<p class="qrel-vazio">Nenhum passo foi aplicado nesta tentativa.</p>';
-      if (t.recusas.length) {
-        h += '<p><strong>O simulador recusou:</strong></p><ul class="qrel-lista">' + t.recusas.map(function (x) {
-          return '<li>' + esc((x.setas || []).join('; ')) + ' — ' + esc(x.motivo) + '</li>';
-        }).join('') + '</ul>';
-      }
-      if (t.desfeitas || t.voltas) h += '<p>Correções: ' + t.desfeitas + ' seta(s) desfeita(s) ou limpa(s); ' + t.voltas + ' passo(s) desfeito(s).</p>';
-      return h;
-    }).join('');
+  function figura(c,legenda,esc){
+    try{
+      if(!valida(c)||!window.Q3)throw Error('sem cena');
+      var el=document.createElement('canvas');el.width=880;el.height=420;
+      var ctx=el.getContext('2d'),DM=Q3.DesenhoMecanismo;
+      var P={claro:true,fundo:'#fff',painel:'#fff',texto:'#142130',suave:'#405266',acento:'#205f35',
+        elementos:{C:'#142130',H:'#142130',O:'#b3261e',N:'#1d4ed8',F:'#2f6f31',Cl:'#146c34',Br:'#7c4210',I:'#6b21a8',S:'#7a5c00'}};
+      ctx.fillStyle=P.fundo;ctx.fillRect(0,0,el.width,el.height);
+      var geo=DM.desenhar(ctx,c.S,c.pos,{x:28,y:28,w:824,h:364},P,{maxEsc:120});
+      c.setas.forEach(function(s){
+        var q=ModuloMecanismo.prototype._pontos(s,geo.encaixes);if(!q||q.ok===false)throw Error('seta sem encaixe');
+        var L=Math.hypot(q.x1-q.x0,q.y1-q.y0),k=s.k==null?0.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,0.32*L):s.k;
+        ctx.save();if(s.completada)ctx.setLineDash([5,4]);
+        DM.seta(ctx,q.x0,q.y0,q.x1,q.y1,s.n,s.completada?'#74541c':P.acento,Math.sign(k||1)*Math.max(18,Math.abs(k||0.32)*L),1,P.fundo);ctx.restore();
+      });
+      return '<figure class="siro-rel-fig" style="margin:.5em 0;break-inside:avoid"><img style="display:block;width:100%;height:auto;max-width:660px;border:1px solid #c4cbd0" src="'+esc(el.toDataURL('image/png'))+'" alt="'+esc(legenda)+'"><figcaption>'+esc(legenda)+'</figcaption></figure>';
+    }catch(e){return '<p class="qrel-vazio">'+esc(legenda)+' — estrutura não registrada ou indisponível.</p>';}
+  }
+  var MODULOS=[['ad','Adição','Quais ligações e grupos foram adicionados?'],['el','Eliminação','Qual grupo saiu e onde se formou a insaturação?'],['sb','Substituição','Qual espécie atacou e qual grupo foi substituído?'],['cb','Combustão','Como a ignição e o oxigênio afetaram as espécies e a energia?']];
+  var MODELOS={hx:'Hidro-halogenação',halogenacao:'Halogenação',hidratacao:'Hidratação',hidrogenacao:'Hidrogenação',desidratacao:'Desidratação',e2:'E2',sn1:'SN1',sn2:'SN2',radicalar:'Radicalar',aromatica:'Aromática',acetilacao:'Substituição acílica',combustao:'Combustão'};
+  function itens(v,esc){return esc(Array.isArray(v)?v.join('; '):v||'');}
+  function incluirRecusas(id){
+    try{return window.sessionStorage.getItem('siro_rel_recusas_'+id)==='1';}catch(e){return false;}
+  }
+  function resumo(tents,esc,rel,modo){
+    if(!tents.length)return '<p class="qrel-vazio">Nenhuma tentativa registrada. Use um módulo para iniciar.</p>';
+    var fim=tents.filter(function(t){return t.resultado;});
+    var h='<p>'+tents.length+' experimento(s) · '+fim.length+' com resultado vigente.</p>';
+    if(modo==='completo')h+='<label><input type="checkbox" data-siro-recusas="'+esc(rel.id)+'"'+(incluirRecusas(rel.id)?' checked':'')+'> Incluir tentativas recusadas no relatório e na impressão</label>';
+    return h;
+  }
+  function detalhe(t,m,esc,opcional){
+    var r=t.resultado,cb=m[0]==='cb',modelo=typeof t.modelo==='string'&&Object.prototype.hasOwnProperty.call(MODELOS,t.modelo)?MODELOS[t.modelo]:t.modelo;
+    var h='<article style="border-top:1px solid currentColor;padding-top:.6em;margin:.8em 0"><h4>Experimento '+esc(t.n)+' — '+esc(t.reacao)+'</h4>';
+    if(modelo)h+='<p><strong>Modalidade:</strong> '+esc(modelo)+'</p>';
+    h+='<p><strong>Condições:</strong> '+condTxt(t.condicoes,esc)+(cb?' · '+(t.faisca?'faísca registrada':'sem faísca registrada'):'')+'</p>';
+    h+=figura(t.inicial,t.passoInicial>0?'Estrutura ao iniciar este registro (passo '+t.passoInicial+')':'Estrutura inicial dos reagentes',esc);
+    if(t.passos.length)h+='<h4>Sequência experimental</h4>';
+    t.passos.forEach(function(p,i){
+      var desfeito=t.vigentes.indexOf(p)<0;
+      h+='<div style="margin:.8em 0;border-top:1px solid #aaa;padding-top:.5em"><p><strong>Etapa '+esc(i+1)+'</strong>'+(desfeito?' — desfeita posteriormente':'')+'</p>';
+      h+=figura(p.escolha,'Setas efetivamente escolhidas pelo estudante',esc);
+      if(p.motor&&Array.isArray(p.motor.setas)&&p.motor.setas.some(function(s){return s&&s.completada;}))h+=figura(p.motor,'Setas aplicadas pelo motor — tracejadas: complementação automática',esc);
+      h+=figura(p.depois,'Estrutura resultante desta etapa',esc);
+      if(p.resumo)h+='<p><strong>Transformação:</strong> '+itens(p.resumo,esc)+'</p>';
+      if(cb&&Number.isFinite(p.dH))h+='<p><strong>ΔH da etapa:</strong> '+esc(p.dH.toFixed(1))+' kJ/mol</p>';
+      h+='</div>';
+    });
+    if(t.pendente&&Array.isArray(t.pendente.setas)&&t.pendente.setas.length&&(!t.recusas.length||opcional))h+=figura(t.pendente,'Última seleção de setas ainda não aplicada',esc);
+    if(r){
+      h+='<h4>Resultado observado</h4><p><strong>'+esc(r.produto||'—')+'</strong>'+ (r.formula?' · '+esc(r.formula):'')+(r.classificacao?' · '+esc(r.classificacao):'')+'</p>';
+      if(r.semSetas)h+=figura(r.estrutura,'Produto observado — reação sem mecanismo por setas no SIRO',esc)+'<p>'+esc(r.explica||'')+'</p>';
+      else if(!t.vigentes.length||!t.vigentes[t.vigentes.length-1].depois)h+=figura(r.estrutura,'Estrutura do produto',esc);
+    }else h+='<p class="qrel-vazio">Experimento sem resultado vigente registrado.</p>';
+    if(cb&&t.vigentes.length){
+      var dados=t.vigentes.filter(function(p){return Number.isFinite(p.dH);});
+      if(dados.length)h+='<p><strong>Σ ΔH das etapas vigentes:</strong> '+esc(dados.reduce(function(v,p){return v+p.dH;},0).toFixed(1))+' kJ/mol'+(dados.length<t.vigentes.length?' (parcial: há etapas sem dado)':'')+'</p>';
+    }
+    h+='<p><strong>Literatura:</strong> '+textoLit(t,esc)+'</p>';
+    if(opcional&&t.recusas.length){
+      h+='<div data-siro-opcional><h4>Tentativas recusadas (opcional)</h4>';
+      t.recusas.forEach(function(x){h+='<p>'+esc(x.motivo)+'</p>'+figura(x.escolha,'Setas da tentativa recusada — não aplicadas',esc);});
+      h+='</div>';
+    }
+    return h+'<p><strong>Questão para discussão:</strong> '+esc(m[2])+'</p></article>';
+  }
+  function secoes(rel,ctx){
+    var t=agrupar(rel.registros),esc=ctx.esc,op=incluirRecusas(rel.id);
+    var out=[{titulo:'Tentativas e resultados',html:resumo(t,esc,rel,ctx.modo)}];
+    MODULOS.forEach(function(m){var ts=t.filter(function(x){return x.moduloId===m[0]||(!x.moduloId&&x.modulo===m[1]);});if(ts.length)out.push({titulo:m[1]+' — Registro passo a passo',html:ts.map(function(x){return detalhe(x,m,esc,op);}).join('')});});
+    var outros=t.filter(function(x){return !MODULOS.some(function(m){return x.moduloId===m[0]||(!x.moduloId&&x.modulo===m[1]);});});
+    if(outros.length)out.push({titulo:'Registro passo a passo — outros',html:outros.map(function(x){return detalhe(x,['','Outros','O que mudou na estrutura?'],esc,op);}).join('')});
+    return out;
   }
 
   QRel.adaptador(SIM, {
     base: BASE,
-    secoes: function (rel, ctx) {
-      var tents = agrupar(rel.registros), esc = ctx.esc;
-      return [
-        { titulo: 'Tentativas e resultados', html: secaoTabela(tents, esc) },
-        { titulo: 'Registro passo a passo', html: secaoDetalhe(tents, esc) }
-      ];
-    }
+    secoes: secoes
   });
 
   /* o botão do cabeçalho */
   function ligarBotao() {
+    if(document.addEventListener)document.addEventListener('change',function(e){
+      var el=e.target,id=el&&el.getAttribute&&el.getAttribute('data-siro-recusas');if(!id)return;
+      try{window.sessionStorage.setItem('siro_rel_recusas_'+id,el.checked?'1':'0');}catch(err){return;}
+      // O relatório é redesenhado pelo núcleo ao reabrir; não perde edições pendentes.
+      var aviso=document.getElementById('qrel-estado');if(aviso)aviso.textContent='Preferência salva. Feche e reabra o relatório para atualizar a prévia; a impressão já respeita a escolha.';
+    });
     var b = document.getElementById('btn-relatorio'); if (!b) return;
     b.addEventListener('click', function () { QRel.abrir(SIM); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar: agrupar };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida };
 }());
