@@ -1280,7 +1280,7 @@ SIGAS.Mech = class Mech {
 
   /* ── desenho ── */
   draw(ctx, W, H, app) {
-    if (this.mode === 'transform') this._dTransform(ctx, W, H, app);else if (this.mode === 'clapeyron') this._dClape(ctx, W, H, app);else if (this.mode === 'graham') this._dGraham(ctx, W, H, app);else if (this.mode === 'mistura') this._dMistura(ctx, W, H, app);else this._dKinetic(ctx, W, H, app);
+    SIGAS.Bench.draw(this, ctx, W, H, app);
   }
   _gauge(ctx, cx, cy, r, P, pmax, cor) {
     ctx.save();
@@ -1414,7 +1414,7 @@ SIGAS.Mech = class Mech {
     ctx.globalAlpha = .95;
     SIGAS.GasVisual.clip(ctx,box);
     // N₂ como identidade visual de referência para o gás ideal (M≈28).
-    eng.parts.forEach((p,i) => SIGAS.GasVisual.draw(ctx,p,'n2',3.2,app.time,i,corGas));
+    eng.parts.forEach((p,i) => SIGAS.GasVisual.draw(ctx,p,'n2',3.2,app.time,i,corGas,{visualScale:SIGAS.GasVisual.adaptiveScale(box,eng.parts.length)}));
     ctx.restore();
     return box;
   }
