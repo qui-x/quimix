@@ -1411,13 +1411,10 @@ SIGAS.Mech = class Mech {
     eng.setBox(box);
     eng.setN(26);
     ctx.save();
-    ctx.fillStyle = corGas;
-    ctx.globalAlpha = .9;
-    eng.parts.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    ctx.globalAlpha = .95;
+    SIGAS.GasVisual.clip(ctx,box);
+    // N₂ como identidade visual de referência para o gás ideal (M≈28).
+    eng.parts.forEach((p,i) => SIGAS.GasVisual.draw(ctx,p,'n2',3.2,app.time,i,corGas));
     ctx.restore();
     return box;
   }
@@ -1476,13 +1473,9 @@ SIGAS.Mech = class Mech {
     eng.setBox(box);
     eng.setN(SIGAS.clamp(Math.round(C.n * 24), 5, 80));
     ctx.save();
-    ctx.fillStyle = g.cor;
-    ctx.globalAlpha = .92;
-    eng.parts.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    ctx.globalAlpha = .96;
+    SIGAS.GasVisual.clip(ctx,box);
+    eng.parts.forEach((p,i) => SIGAS.GasVisual.draw(ctx,p,g.id,r,app.time,i,g.cor));
     ctx.restore();
     const gr2 = SIGAS.propW(W, .09, 38, 96);
     if (est) this._gauge(ctx, W * .5, Math.min(H - gr2 - 14, top + ch + gr2 + 24), gr2, c.P, 6, SIGAS.cssVar('--accent-amber'));else this._gauge(ctx, W * .74, H * .3, gr2, c.P, 6, SIGAS.cssVar('--accent-amber'));
@@ -1519,25 +1512,20 @@ SIGAS.Mech = class Mech {
     SIGAS.kRound(ctx, tx + tw - 1, ty - 3, 10, th + 6, 4);
     ctx.fill();
     ctx.restore();
-    if (!SIGAS.isReduced() && (G.run || G.done) && G.seed.length) {
+    if ((G.run || G.done) && G.seed.length) {
       ctx.save();
-      G.seed.forEach(sd => {
-        const jitter = Math.sin(app.time * sd.sp + sd.ph) * 3;
+      SIGAS.GasVisual.clip(ctx,{x:tx+2,y:ty+2,w:tw-4,h:th-4});
+      G.seed.forEach((sd,i) => {
+        const jitter = SIGAS.isReduced()?0:Math.sin(app.time * sd.sp + sd.ph) * 3;
         const ay = ty + 6 + sd.y * (th - 12);
         const ax = tx + sd.s * (xa - tx) + jitter;
         if (ax >= tx && ax <= xa) {
-          ctx.fillStyle = G.a.cor;
-          ctx.globalAlpha = .85;
-          ctx.beginPath();
-          ctx.arc(ax, ay, 2.4, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = .95;
+          SIGAS.GasVisual.draw(ctx,{x:ax,y:ay},G.a.id,2.4,app.time,i,G.a.cor);
         }
         const bx = xb + sd.s * (tx + tw - xb) + jitter;
         if (bx >= xb && bx <= tx + tw) {
-          ctx.fillStyle = G.b.cor;
-          ctx.beginPath();
-          ctx.arc(bx, ay, 2.4, 0, Math.PI * 2);
-          ctx.fill();
+          SIGAS.GasVisual.draw(ctx,{x:bx,y:ay},G.b.id,2.4,app.time,i+37,G.b.cor);
         }
       });
       ctx.restore();
@@ -1648,18 +1636,16 @@ SIGAS.Mech = class Mech {
     eng.setN(Math.round(K.N));
     eng.collisions = K.collisions;
     ctx.save();
-    eng.parts.forEach(p => {
+    SIGAS.GasVisual.clip(ctx,box);
+    eng.parts.forEach((p,i) => {
       let color;
       if (K.colorMode === 'vel') {
         const speed = Math.hypot(p.vx, p.vy);
         const t = SIGAS.clamp(speed / (Math.max(1, eng.sigmaT) * 3.4), 0, 1);
         color = SIGAS.speedColor(t);
       } else color = g.cor;
-      ctx.fillStyle = color;
-      ctx.globalAlpha = .88;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, K.r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = .94;
+      SIGAS.GasVisual.draw(ctx,p,g.id,K.r,app.time,i,color,{velocity:K.colorMode==='vel'});
     });
     ctx.restore();
     const Pideal = K.N / D.PART_PER_MOL * D.R * K.T / K.V;
@@ -1824,15 +1810,13 @@ SIGAS.Mech = class Mech {
     // partículas: raio cresce um pouco com a massa molar, para o aluno
     // distinguir o gás pesado do leve sem depender só da cor
     ctx.save();
-    X.eng.parts.forEach(p => {
+    SIGAS.GasVisual.clip(ctx,box);
+    X.eng.parts.forEach((p,i) => {
       const sp = X.eng.specs[p.sp];
       if (!sp) return;
       const r = SIGAS.clamp(2.2 + Math.sqrt(sp.M) * .17, 2.4, 5.4);
-      ctx.fillStyle = sp.cor;
-      ctx.globalAlpha = .9;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = .95;
+      SIGAS.GasVisual.draw(ctx,p,sp.id,r,app.time,i,sp.cor);
     });
     ctx.restore();
     if (!c.itens.length) {
@@ -1943,10 +1927,7 @@ SIGAS.Mech = class Mech {
     const dy = Math.max(16, Math.min(30, bh / (c.itens.length + 2)));
     c.itens.forEach(it => {
       ctx.save();
-      ctx.fillStyle = it.g.cor;
-      ctx.beginPath();
-      ctx.arc(tx + 5, ty, 4.2, 0, Math.PI * 2);
-      ctx.fill();
+      SIGAS.GasVisual.draw(ctx,{x:tx+5,y:ty},it.g.id,3.2,0,0,it.g.cor);
       ctx.restore();
       SIGAS.kLabel(ctx, `${it.g.f}  x = ${SIGAS.fmt(it.x, 3)}`, tx + 16, ty, {
         size: 10,
