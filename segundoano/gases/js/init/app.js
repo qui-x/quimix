@@ -89,6 +89,7 @@ SIGAS.App = class App {
     });
     const hint0 = document.getElementById('canvas-hint');
     if (hint0) hint0.textContent = 'Escolha um modo ao lado e clique em "Ativar" para iniciar a simulação.';
+    this.quick = new SIGAS.QuickControls(this);
     this.refresh();
     SIGAS.announce(`${this.D.ACRO} carregado. Nenhum modo ativo. Escolha um modo à esquerda e ative-o para começar.`);
     this._last = performance.now();
@@ -392,7 +393,7 @@ SIGAS.App = class App {
     // No mobile, ativar um modo RECOLHE o bottom sheet de controles (se
     // estiver aberto) em vez de abri-lo — o gatilho libera o canvas
     // inteiro pra tela. Reabrir os controles pra ajustar parâmetros é um
-    // toque no botão 🎛 do cabeçalho, a qualquer momento, inclusive com a
+    // toque no botão de controles do cabeçalho, a qualquer momento, inclusive com a
     // simulação já rodando.
     if (window.innerWidth <= 1100 && typeof window._closeSidebar === 'function') {
       window._closeSidebar();
@@ -544,6 +545,7 @@ SIGAS.App = class App {
       }
     }
     if (resultPanel) resultPanel.classList.toggle('panel--waiting', !this.mode);
+    this.quick?.sync();
     // INDICADOR DE MODO ATIVO (padrao SILQ): a pilula do topo do canvas
     // so existe quando ha modo ativo. Sem modo, o canvas fica PURO.
     const ind = document.getElementById('mode-indicator');
@@ -668,7 +670,7 @@ SIGAS.App = class App {
       // "Largada com antecipação": _modeStartsAt (marcado em setMode) segura
       // o UPDATE por 2s — o desenho continua rodando (mostra o quadro
       // congelado), só a física não avança até o tempo passar.
-      if (now >= this._modeStartsAt) {
+      if (now >= this._modeStartsAt && !this.quickPaused) {
         this.time += dt;
         this.mech.update(dt, this);
       }
