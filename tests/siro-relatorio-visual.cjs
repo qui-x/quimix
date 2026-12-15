@@ -296,18 +296,16 @@ const {execFileSync}=require('node:child_process');
        }
        const basePos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false);
        const horizontalPos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false,{eixoHorizontal:true});
-       const meiaPos=DM.girarOrganico180(m.mod.inicio,horizontalPos);
-       const novoPos=DM.virarOrganicoVertical(m.mod.inicio,meiaPos);
+       const novoPos=DM.girarOrganico180(m.mod.inicio,horizontalPos);
        const eixoInicial=DM.eixoCadeia(m.mod.inicio,horizontalPos),refInicial=DM.referenciaAdicao(m.mod.inicio,horizontalPos);
-       if(!M.organico(m.mod.inicio).every(id=>Math.abs(meiaPos[id].x+horizontalPos[id].x-2*refInicial.x)<1e-7&&Math.abs(meiaPos[id].y+horizontalPos[id].y-2*refInicial.y)<1e-7))throw Error('Meia-volta não preservou geometria');
-       if(!M.organico(m.mod.inicio).every(id=>Math.abs(novoPos[id].x-meiaPos[id].x)<1e-7&&Math.abs(novoPos[id].y+meiaPos[id].y-2*refInicial.y)<1e-7))throw Error('Virada vertical não preservou orientação horizontal');
+       if(!M.organico(m.mod.inicio).every(id=>Math.abs(novoPos[id].x+horizontalPos[id].x-2*refInicial.x)<1e-7&&Math.abs(novoPos[id].y+horizontalPos[id].y-2*refInicial.y)<1e-7))throw Error('Meia-volta não preservou geometria');
        orientacoes.push({etapa:'original',caixa:DM.caixaOrganica(m.mod.inicio,basePos),eixo:DM.eixoCadeia(m.mod.inicio,basePos)});
        verificarEixo(m.mod.inicio,novoPos,'inicial-horizontal');
        verifica(m.mod.inicio,novoPos,'inicial');
        // Renderizar as duas orientações do MESMO substrato, com todos os H.
        // Mesma escala, sem reagentes, sem compactação, sem alterar a bancada.
        const idsOrg=M.organico(m.mod.inicio);
-       for(const [tag,src] of [['orientacao-original',basePos],['orientacao-horizontal',horizontalPos],['orientacao-180',meiaPos],['orientacao-vertical',novoPos],['ligacoes-compactas',novoPos]]){
+       for(const [tag,src] of [['orientacao-original',basePos],['orientacao-horizontal',horizontalPos],['orientacao-180',novoPos],['ligacoes-compactas',novoPos]]){
          const pos=Object.fromEntries(idsOrg.map(id=>[id,src[id]])),cv=document.createElement('canvas');cv.width=W;cv.height=H;
          const ctx=cv.getContext('2d'),P=Q3.Desenho.paleta();ctx.fillStyle=P.fundo;ctx.fillRect(0,0,W,H);
          const area={x:20,y:20,w:W-40,h:H-40},normal=DM.transformar([pos],area,Math.min(84,(W-40)/7),null),tf=tag==='ligacoes-compactas'?DM.transformarDenso(normal,area):normal;
@@ -324,7 +322,7 @@ const {execFileSync}=require('node:child_process');
          const biblioteca=m.cfg.biblioteca.map(r=>{
            const mod=M.modelos[r.modelo](r.substrato,r.catalisadores?m.cat:r.reagente);
            if(!mod.inicio)return {id:r.id,ignorado:true};
-           const antes=DM.posicoesIniciais(mod.inicio,r.substrato,false),horizontal=DM.posicoesIniciais(mod.inicio,r.substrato,false,{eixoHorizontal:true}),depois=DM.virarOrganicoVertical(mod.inicio,DM.girarOrganico180(mod.inicio,horizontal)),e=DM.eixoCadeia(mod.inicio,depois);
+           const antes=DM.posicoesIniciais(mod.inicio,r.substrato,false),horizontal=DM.posicoesIniciais(mod.inicio,r.substrato,false,{eixoHorizontal:true}),depois=DM.girarOrganico180(mod.inicio,horizontal),e=DM.eixoCadeia(mod.inicio,depois);
            if(e&&Math.abs(depois[e.a].y-depois[e.b].y)>1e-7)throw Error('Biblioteca: eixo inclinado '+r.id);
            const organizado=DM.organizarAdicao(mod.inicio,depois,nome==='mobile'?.65:1.45).pos,lados=DM.ladosAdicao(mod.inicio,organizado);
            if(lados&&lados.componentes.some(c=>!c.direita))throw Error('Biblioteca: reagente à esquerda '+r.id);

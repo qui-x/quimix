@@ -82,17 +82,6 @@
     ids.forEach(function(id){out[id]={x:2*ref.x-pos[id].x,y:2*ref.y-pos[id].y};});
     return out;
   };
-  /* Virada adicional de cima para baixo: mantém x (e portanto a ponta
-     reativa à direita) e inverte y em torno do eixo horizontal da cadeia.
-     É uma mudança de vista do substrato, não uma mudança de S.
-     As cunhas esquemáticas do motor continuam geradas pelo desenhador. */
-  DM.virarOrganicoVertical=function(S,pos){
-    var out={},org=M().organico(S)||[],ref=DM.referenciaAdicao(S,pos);
-    Object.keys(pos).forEach(function(id){
-      var p=pos[id];out[id]={x:p.x,y:ref&&org.indexOf(id)>=0?2*ref.y-p.y:p.y};
-    });
-    return out;
-  };
   /* Medidas reais da caixa molecular, incluindo H implícitos desenhados.
      Não conta os reagentes livres nem a faixa de fórmulas compactadas. */
   DM.caixaOrganica=function(S,pos){

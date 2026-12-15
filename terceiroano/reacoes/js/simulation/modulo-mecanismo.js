@@ -100,8 +100,6 @@ class ModuloMecanismo {
       var p=DM.posicoesIniciais(this.mod.inicio,this.reacao.substrato,false,{eixoHorizontal:true});
       // Meia-volta única, antes dos reagentes e das setas; sem espelhar.
       p=DM.girarOrganico180(this.mod.inicio,p);
-      // Ajuste de vista solicitado: manter a ponta à direita e inverter a altura.
-      p=DM.virarOrganicoVertical(this.mod.inicio,p);
       return c[k]=this._organizarAdicao(this.mod.inicio,p,forma);
     }
     return c[k]=DM.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false);

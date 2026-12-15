@@ -331,17 +331,3 @@ test('SIRO: meia-volta orgânica inverte ambos os eixos e preserva distâncias e
   assert.equal(area(pos),area(r));
   assert.equal(JSON.stringify(DM.girarOrganico180(S,r)),JSON.stringify(pos));
 });
-
-test('SIRO: inversão vertical adicional preserva a posição horizontal e as distâncias',()=>{
-  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
-  const S={at:{a:{el:'C'},b:{el:'C'},h:{el:'H'},r:{el:'Br'}}};
-  const pos={a:{x:-1,y:0},b:{x:1,y:0},h:{x:-1,y:1},r:{x:4,y:2}};
-  Q3.Mecanismo={organico:()=>['a','b','h']};
-  const antes=JSON.stringify([S,pos]),meia=DM.girarOrganico180(S,pos),r=DM.virarOrganicoVertical(S,meia);
-  assert.equal(JSON.stringify([S,pos]),antes);
-  assert.equal(r.a.x,meia.a.x);assert.equal(r.b.x,meia.b.x);
-  assert.equal(r.h.y,-meia.h.y);assert.equal(r.h.y,1);
-  assert.deepEqual(r.r,pos.r);
-  for(const a of ['a','b','h'])for(const b of ['a','b','h'])assert.ok(Math.abs(Math.hypot(pos[a].x-pos[b].x,pos[a].y-pos[b].y)-Math.hypot(r[a].x-r[b].x,r[a].y-r[b].y))<1e-8);
-  assert.deepEqual(DM.virarOrganicoVertical(S,r),meia);
-});
