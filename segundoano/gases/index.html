@@ -157,67 +157,68 @@
         <div class="mode-summary-body" id="mode-summary-body"></div>
       </div>
 
-      <!-- ════════ MODO 1 — TRANSFORMAÇÕES ════════ -->
-      <!-- ════════ MODO 1 — TRANSFORMAÇÕES ════════ -->
-      <section class="panel" id="panel-transf-tipo" data-owner hidden aria-labelledby="hdr-transf-tipo">
+      <!-- MODO 1: Transformações gasosas — preparação e manipulação -->
+      <section class="panel tr-panel" id="panel-transf-tipo" data-owner hidden aria-labelledby="hdr-transf-tipo">
         <button type="button" class="panel-header" id="hdr-transf-tipo" aria-expanded="true" aria-controls="body-transf-tipo">
-          <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6.5V3a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v3.5" /><path d="M9 18h8" /><path d="M18 3h-3" /><path d="M11 3a6 6 0 0 0-6 6v11" /><path d="M5 13h4" /><path d="M17 10a4 4 0 0 0-8 0v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2Z" /></svg></span>
-          <span class="panel-label">Tipo de Transformação</span>
-          <span class="chevron" aria-hidden="true">▾</span>
+          <span class="panel-icon"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/></svg></span><span class="panel-label">Transformação</span><span class="chevron" aria-hidden="true">▾</span>
         </button>
         <div class="panel-body" id="body-transf-tipo" role="region" aria-labelledby="hdr-transf-tipo">
-          <div class="seg" data-group="trtipo" role="group" aria-label="Tipo de transformação gasosa">
-            <button class="seg-btn" data-value="isotermica" aria-pressed="true">Isotérmica</button>
-            <button class="seg-btn" data-value="isobarica" aria-pressed="false">Isobárica</button>
-            <button class="seg-btn" data-value="isocorica" aria-pressed="false">Isocórica</button>
+          <div class="seg tr-type" data-group="trtipo" role="group" aria-label="Tipo de transformação gasosa">
+            <button type="button" class="seg-btn" data-value="isotermica" aria-pressed="true"><span>Isotérmica</span><small>T constante</small></button>
+            <button type="button" class="seg-btn" data-value="isobarica" aria-pressed="false"><span>Isobárica</span><small>P constante</small></button>
+            <button type="button" class="seg-btn" data-value="isocorica" aria-pressed="false"><span>Isocórica</span><small>V constante</small></button>
           </div>
+          <p class="tr-law" id="tr-law">Lei de Boyle · P × V = constante</p>
         </div>
       </section>
-
-      <section class="panel" id="panel-transf-param" data-owner hidden aria-labelledby="hdr-transf-param">
+      <section class="panel tr-panel" id="panel-transf-param" data-owner hidden aria-labelledby="hdr-transf-param">
         <button type="button" class="panel-header" id="hdr-transf-param" aria-expanded="true" aria-controls="body-transf-param">
-          <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 8h4" /><path d="M12 21v-9" /><path d="M12 8V3" /><path d="M17 16h4" /><path d="M19 12V3" /><path d="M19 21v-5" /><path d="M3 14h4" /><path d="M5 10V3" /><path d="M5 21v-7" /></svg></span>
-          <span class="panel-label">Grandezas</span>
-          <span class="chevron" aria-hidden="true">▾</span>
+          <span class="panel-icon"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/></svg></span><span class="panel-label">Condições e manipulação</span><span class="chevron" aria-hidden="true">▾</span>
         </button>
         <div class="panel-body" id="body-transf-param" role="region" aria-labelledby="hdr-transf-param">
-          <div class="slider-row">
-            <label for="tr-n">Quantidade n</label>
-            <input type="range" id="tr-n" data-bind="trN" min="0.5" max="5" step="0.5" value="1" data-fmt="f1" data-unit="mol"/>
-            <output id="out-tr-n" for="tr-n">1,0 mol</output>
+          <div class="tr-control-group" id="tr-setup" role="group" aria-label="Condições de referência">
+            <div class="tr-group-label"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg> Condições de referência</div>
+            <p class="tr-group-note">Ajustar estas condições redefine a comparação; mantenha-as fixas durante a transformação.</p>
+              <div id="row-tr-n" class="tr-control" >
+                <div class="slider-row tr-slider">
+                  <label for="tr-n"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="10"/></svg> <span>Quantidade de matéria (n)</span></label>
+                  <output id="out-tr-n" for="tr-n">1,0 mol</output>
+                  <input type="range" id="tr-n" data-bind="trN" min="0.5" max="5" step="0.5" value="1" data-fmt="f1" data-unit="mol"/>
+                </div>
+              </div>
+              <div id="tr-reference">              <div id="row-tr-t" class="tr-control" >
+                <div class="slider-row tr-slider">
+                  <label for="tr-t"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v8"/></svg> <span>Temperatura (T)</span></label>
+                  <output id="out-tr-t" for="tr-t">300 K</output>
+                  <input type="range" id="tr-t" data-bind="trT" min="0" max="600" step="5" value="300"  data-unit="K"/>
+                </div>
+              </div>              <div id="row-tr-p" class="tr-control" hidden>
+                <div class="slider-row tr-slider">
+                  <label for="tr-p"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 13 4-4M12 13h.01"/></svg> <span>Pressão (P)</span></label>
+                  <output id="out-tr-p" for="tr-p">1,00 atm</output>
+                  <input type="range" id="tr-p" data-bind="trP" min="0.5" max="3" step="0.05" value="1" data-fmt="f2" data-unit="atm"/>
+                </div>
+              </div></div>
           </div>
-          <div class="slider-row">
-            <label for="tr-t">Temperatura</label>
-            <input type="range" id="tr-t" data-bind="trT" min="0" max="600" step="5" value="300" data-unit="K"/>
-            <output id="out-tr-t" for="tr-t">300 K</output>
-          </div>
-          <div id="row-tr-v">
-            <div class="slider-row">
-              <label for="tr-v">Volume</label>
-              <input type="range" id="tr-v" data-bind="trV" min="5" max="50" step="1" value="20" data-unit="L"/>
-              <output id="out-tr-v" for="tr-v">20 L</output>
-            </div>
-          </div>
-          <div id="row-tr-p" hidden>
-            <div class="slider-row">
-              <label for="tr-p">Pressão</label>
-              <input type="range" id="tr-p" data-bind="trP" min="0.5" max="3" step="0.05" value="1" data-fmt="f2" data-unit="atm"/>
-              <output id="out-tr-p" for="tr-p">1,00 atm</output>
-            </div>
+          <div class="tr-control-group tr-manipulation" id="tr-manipulation" role="group" aria-label="Variável experimental">
+            <div class="tr-group-label"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg> Variável experimental</div>
+            <p class="tr-group-note" id="tr-variable-note">Altere o volume e observe a pressão.</p>
+            <div id="tr-variable">              <div id="row-tr-v" class="tr-control" >
+                <div class="slider-row tr-slider">
+                  <label for="tr-v"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M8 15h8M8 9h8"/></svg> <span>Volume (V)</span></label>
+                  <output id="out-tr-v" for="tr-v">20 L</output>
+                  <input type="range" id="tr-v" data-bind="trV" min="5" max="50" step="1" value="20"  data-unit="L"/>
+                </div>
+              </div></div>
           </div>
         </div>
       </section>
-
-      <section class="panel" id="panel-transf-acoes" data-owner hidden aria-labelledby="hdr-transf-acoes">
+      <section class="panel tr-panel" id="panel-transf-acoes" data-owner hidden aria-labelledby="hdr-transf-acoes">
         <button type="button" class="panel-header" id="hdr-transf-acoes" aria-expanded="true" aria-controls="body-transf-acoes">
-          <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg></span>
-          <span class="panel-label">Ações</span>
-          <span class="chevron" aria-hidden="true">▾</span>
+          <span class="panel-icon"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.5M3 4v8h8"/></svg></span><span class="panel-label">Ações</span><span class="chevron" aria-hidden="true">▾</span>
         </button>
         <div class="panel-body" id="body-transf-acoes" role="region" aria-labelledby="hdr-transf-acoes">
-          <div class="action-row">
-            <button class="action-btn" data-action="tr-reset"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /><path d="M16 16h5v5" /></svg></span> Reiniciar</button>
-          </div>
+          <button type="button" class="action-btn tr-reset" data-action="tr-reset"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.5M3 4v8h8"/></svg> Reiniciar condições</button>
         </div>
       </section>
 
