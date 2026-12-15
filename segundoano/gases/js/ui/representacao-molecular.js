@@ -44,11 +44,12 @@
   if(kind==='circle'||!geometry[id]){ctx.fillStyle=fill;ctx.beginPath();ctx.arc(p.x,p.y,r,0,2*Math.PI);ctx.fill();return}
   // Ângulo ilustrativo independente da velocidade translacional e da física.
   const phase=index*2.399963,angle=phase+(SIGAS.isReduced()?0:time*(.7+(index%7)*.13));
-  const vr=Math.max(5.5,Math.min(9,r*1.6));
+  const vr=Math.max(5.5,Math.min(15,r*1.6*(opts.visualScale||1)));
   ctx.save();ctx.translate(p.x,p.y);
   if(opts.velocity){ctx.strokeStyle=fill;ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,0,vr+1,0,Math.PI*2);ctx.stroke()}
   ctx.rotate(angle);const img=sprite(id,kind);ctx.drawImage(img,-vr,-vr,2*vr,2*vr);ctx.restore();
  }
  function clip(ctx,b){ctx.beginPath();ctx.rect(b.x,b.y,Math.max(0,b.w),Math.max(0,b.h));ctx.clip()}
- SIGAS.GasVisual={draw,clip,geometry,style};
+ function adaptiveScale(b,n){return Math.max(1,Math.min(1.75,Math.sqrt(Math.max(1,b.w*b.h)/Math.max(1,n))/26))}
+ SIGAS.GasVisual={draw,clip,geometry,style,adaptiveScale};
 })();
