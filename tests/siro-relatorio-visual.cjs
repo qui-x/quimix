@@ -12,6 +12,45 @@ const {execFileSync}=require('node:child_process');
    await page.goto('http://127.0.0.1:8765/terceiroano/reacoes/index.html',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>typeof Mech==='function'&&window.QRel&&window.RelatorioSIRO);
    await page.evaluate(()=>{window.__siroTeste=new Mech(window.SIM_DATA);window.__confirmacoes=[];window.__aceitar=true;window.confirm=(msg)=>{window.__confirmacoes.push(msg);return window.__aceitar;};});
+   await page.evaluate(()=>{
+     // Escolha incorreta plausível feita pelo método de desenho do programa.
+     // Duas setas de 2 elétrons saem de uma ligação que só contém 2 elétrons.
+     // Não gravar recusas manualmente e não modificar o motor para fazê-lo falhar.
+     window.__siroRecusar=(m)=>{
+       const topo=m.hist.at(-1),S=topo.S,DM=Q3.DesenhoMecanismo;
+       const lig=Object.keys(S.lig).find(k=>S.lig[k]===2);
+       if(!lig)throw Error('Fixture sem ligação simples');
+       const ids=lig.split('|');
+       const canvas=document.createElement('canvas');canvas.width=900;canvas.height=600;
+       const geo=DM.desenhar(canvas.getContext('2d'),S,topo.pos,{x:20,y:20,w:860,h:560},
+         {fundo:'#fff',texto:'#142130',elementos:{},acento:'#205f35'},{maxEsc:100});
+       const f=geo.encaixes.ligacoes.find(e=>!e.lado&&e.lig.includes(ids[0])&&e.lig.includes(ids[1]));
+       const destinos=ids.map(id=>geo.encaixes.atomos.find(e=>e.at===id));
+       if(!f||destinos.some(x=>!x))throw Error('Encaixes de teste ausentes');
+       const antes=JSON.stringify(topo),hist=m.hist.length,n=m.n,oldGeo=m._geo;
+       const relAntes=QRel.ativo('SIRO',null,false);
+       const nRecusas=relAntes?relAntes.registros.filter(x=>x.tipo==='recusa').length:0;
+       const nPassos=relAntes?relAntes.registros.filter(x=>x.tipo==='passo').length:0;
+       m.acao(m.cfg.pref+'-limpar');
+       try{
+         m._geo=geo;
+         m.acao(m.cfg.pref+'-seta2');
+         if(!m._acrescentar(f,destinos[0],35)||!m._acrescentar(f,destinos[1],-35))throw Error('Não desenhou escolhas erradas');
+         const esperado=RelatorioSIRO.cena(S,topo.pos,m.setas);
+         if(m.acao(m.cfg.pref+'-aplicar')!==false)throw Error('Motor aceitou excesso de elétrons');
+         const motivo=m.msg,r=QRel.ativo('SIRO',null,false);
+         const recusas=r.registros.filter(x=>x.tipo==='recusa'),ultima=recusas.at(-1);
+         if(recusas.length!==nRecusas+1||!ultima||ultima.motivo!==motivo||!motivo)throw Error('Motivo real não registrado');
+         if(JSON.stringify(ultima.escolha)!==JSON.stringify(esperado))throw Error('Escolha recusada não foi preservada');
+         if(m.hist.length!==hist||JSON.stringify(m.hist.at(-1))!==antes||r.registros.filter(x=>x.tipo==='passo').length!==nPassos||m.anim)throw Error('Recusa alterou a reação ou registrou etapa válida');
+         const svg=RelatorioSIRO.figura(ultima.escolha,'Teste da recusa',QRel.esc);
+         if(!svg.includes('<svg')||ultima.escolha.setas.length!==2||!(ultima.escolha.setas[0].k>0&&ultima.escolha.setas[1].k<0))throw Error('Setas recusadas não renderizadas com sentidos opostos');
+         return {passo:hist-1,motivo,escolha:ultima.escolha};
+       }finally{
+         m.acao(m.cfg.pref+'-limpar');m.n=n;m._geo=oldGeo;
+       }
+     };
+   });
    for(const [id,rotulo] of [['adicao','Adição'],['eliminacao','Eliminação'],['substituicao','Substituição'],['combustao','Combustão']]){
     const dados=await page.evaluate(({id})=>{
      const mech=window.__siroTeste;
@@ -26,6 +65,7 @@ const {execFileSync}=require('node:child_process');
      if(!m.carregar(reacao))throw Error('Não carregou reação');
      if(anterior&&anterior.registros.length&&QRel.obter(anterior.id))throw Error('Relatório anterior não foi substituído');
      if(id==='combustao')m.acao('cb-faisca');
+     const recusa=window.__siroRecusar(m);
      const p=m.mod.passos[0];
      // Fixture química conhecida, com lados e curvaturas deliberadamente definidos.
      // Não confundir com execução de gesto físico no navegador.
@@ -46,9 +86,9 @@ const {execFileSync}=require('node:child_process');
      if(!claro||claro!==escuro)throw Error('Impressão depende do tema');
      document.body.classList.add('light-mode');
      QRel.abrir('SIRO');
-     return {id,ok,estrutura:!!passo.depois,fiel:JSON.stringify(passo.escolha.setas)===esperado,curvas:passo.escolha.setas.map(s=>s.k),confirmacoes:window.__confirmacoes.length};
+     return {id,recusa,ok,estrutura:!!passo.depois,fiel:JSON.stringify(passo.escolha.setas)===esperado,curvas:passo.escolha.setas.map(s=>s.k),confirmacoes:window.__confirmacoes.length};
     },{id});
-    console.log(nome,JSON.stringify(dados));
+    console.log(nome,JSON.stringify({id,ok:dados.ok,estrutura:dados.estrutura,fiel:dados.fiel,curvas:dados.curvas,confirmacoes:dados.confirmacoes}));
     assert.ok(dados.ok&&dados.estrutura&&dados.fiel,'Falha de registro: '+id);
     assert.ok(await page.locator('.siro-rel-svg').count()>0,'SVG ausente');
     assert.equal(await page.locator('.siro-rel-fig img').count(),0);
@@ -63,6 +103,7 @@ const {execFileSync}=require('node:child_process');
       QRel.fechar();
       const m=window.__siroTeste.mods[id],p=m.mod.passos;
       let aceitos=1,erro=null;
+      const recusaIntermediaria=window.__siroRecusar(m);
       for(let i=1;i<p.length;i++){
         m.setas=JSON.parse(JSON.stringify(p[i].setas)).map((s,j)=>Object.assign(s,{k:j%2===0?.35:-.35}));
         if(!m.aplicar()){erro=m.msg||'Passo não aplicado';break;}
@@ -71,9 +112,39 @@ const {execFileSync}=require('node:child_process');
       }
       const r=QRel.ativo('SIRO',null,false);
       QRel.abrir('SIRO');
-      return {id,aceitos,previstos:p.length,erro,resultado:r.registros.filter(x=>x.tipo==='resultado').at(-1)?.produto||null};
+      return {id,recusaIntermediaria,aceitos,previstos:p.length,erro,resultado:r.registros.filter(x=>x.tipo==='resultado').at(-1)?.produto||null};
     },{id});
-    console.log('percurso',nome,JSON.stringify(percurso));
+    const erros=[dados.recusa,percurso.recusaIntermediaria];
+    fs.writeFileSync('siro-capturas/'+nome+'-'+id+'-recusas.json',JSON.stringify(erros,null,2));
+    console.log('recusas-reais',nome,JSON.stringify({id,erros:erros.map(e=>({passo:e.passo,motivo:e.motivo,setas:e.escolha.setas}))}));
+    console.log('percurso',nome,JSON.stringify({id,aceitos:percurso.aceitos,previstos:percurso.previstos,erro:percurso.erro,resultado:percurso.resultado}));
+    assert.equal(await page.locator('[data-siro-opcional]').count(),0,'Recusas visíveis por padrão');
+    // Exercitar a opção real, incluindo reabertura da prévia (como orienta a UI).
+    for(const marcado of [true,false]){
+      await page.locator('input[data-siro-recusas]').setChecked(marcado);
+      await page.evaluate(()=>{QRel.fechar();QRel.abrir('SIRO');});
+      const bloco=page.locator('[data-siro-opcional]');
+      assert.equal(await bloco.count(),marcado?1:0);
+      if(marcado){
+        assert.equal(await bloco.locator('.siro-rel-svg').count(),erros.length);
+        const fidelidade=await bloco.evaluate((e)=>{
+          const r=QRel.ativo('SIRO',null,false);
+          const recusas=r.registros.filter(x=>x.tipo==='recusa');
+          const svgs=[...e.querySelectorAll('.siro-rel-svg')];
+          return recusas.every((x,i)=>{
+            const doc=new DOMParser().parseFromString(RelatorioSIRO.figura(x.escolha,'Setas da tentativa recusada — não aplicadas',QRel.esc),'text/html');
+            const esperado=doc.querySelector('.siro-rel-svg');
+            return esperado&&svgs[i]&&esperado.outerHTML===svgs[i].outerHTML&&e.textContent.includes(x.motivo);
+          });
+        });
+        assert.ok(fidelidade,'A prévia não reproduz as setas e motivos registrados');
+        for(let i=0;i<erros.length;i++){
+          await bloco.locator('.siro-rel-fig').nth(i).scrollIntoViewIfNeeded();
+          await page.screenshot({path:'siro-capturas/'+nome+'-'+id+'-recusa-'+(i+1)+'.png'});
+        }
+        await bloco.screenshot({path:'siro-capturas/'+nome+'-'+id+'-opcional.png'});
+      }
+    }
     const grade=await page.locator('.siro-rel-sequencia').evaluate(e=>{
       const linhas=Array.from(e.querySelectorAll('.siro-rel-linha'));
       const quadros=Array.from(e.querySelectorAll('.siro-rel-quadro'));
@@ -131,6 +202,11 @@ const {execFileSync}=require('node:child_process');
         const texto=execFileSync('pdftotext',[arquivo,'-'],{encoding:'utf8'}).replace(/\s+/g,' ');
         assert.ok(paginas>=1,'PDF sem páginas: '+arquivo);
         assert.equal(texto.includes('Tentativas e resultados'),marcado);
+        assert.equal(texto.includes('Tentativas recusadas (opcional)'),marcado);
+        const rotuloRecusa='Setas da tentativa recusada — não aplicadas';
+        assert.equal(texto.split(rotuloRecusa).length-1,marcado?erros.length:0,'Número de figuras de recusas no PDF');
+        for(const erro of erros)assert.equal(texto.includes(erro.motivo.replace(/\s+/g,' ')),marcado,'Motivo da recusa no PDF divergente');
+        console.log('pdf-recusas',JSON.stringify({id,marcado,recusas:marcado?erros.length:0,motivos:true}));
         assert.ok(texto.includes((marcado?'4. ':'3. ')+rotulo+' — Registro passo a passo'),'Numeração incorreta');
         for(let i=1;i<=percurso.previstos;i++)assert.ok(new RegExp('Etapa '+i+'(?![0-9])').test(texto),'Etapa '+i+' ausente do PDF');
         assert.ok(texto.includes('Resultado observado'),'Resultado ausente do PDF');
