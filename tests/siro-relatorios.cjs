@@ -349,3 +349,20 @@ test('SIRO: rota v2 mantém extremos e lado do gesto, com controles independente
   assert.equal(DM.encaixesDaSeta({...s,parEscolhido:0},enc,true).pares[0].x,110);
   assert.equal(enc.pares.length,2);
 });
+
+test('SIRO: Bézier v3 mantém as escolhas, pontas e arco, otimizando setas simultâneas',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const q1={x0:100,y0:5,x1:0,y1:0},q2={x0:102,y0:15,x1:0,y1:9};
+  const pools=[DM.candidatosBezier(q1,-25,[],{saida:{x:-1,y:0},chegada:{x:-1,y:0}}),DM.candidatosBezier(q2,-26,[],{ruptura:true})];
+  const plano=DM.escolherPlanoBezier(pools);
+  assert.ok(plano.depois<=plano.antes+1e-7);
+  plano.plano.forEach((r,i)=>{
+    const q=[q1,q2][i];assert.ok(r.curva<0);assert.ok(r.custo<=r.antes+1e-6);
+    assert.equal(r.pontos[0].x,q.x0);assert.equal(r.pontos[0].y,q.y0);
+    assert.equal(r.pontos[40].x,q.x1);assert.equal(r.pontos[40].y,q.y1);
+    assert.ok(r.arqueamento>=4);assert.equal(r.ponta.length,8);
+    assert.ok(r.forma[0]+r.forma[1]<=.920001);
+  });
+  assert.ok(DM.separacaoSetas(plano.plano[0],plano.plano[1])>=0);
+  assert.equal(JSON.stringify(plano),JSON.stringify(DM.escolherPlanoBezier(pools)));
+});

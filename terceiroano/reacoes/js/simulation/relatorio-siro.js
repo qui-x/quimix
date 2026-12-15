@@ -75,8 +75,8 @@
       if(Number.isFinite(escala)&&escala>0&&escala<=200&&c.setas.length){
         c.escalaRotas=escala;
         var geo=DM.geometriaSetas(c.S,c.pos,escala,comp,c.escalaFonte);
-        var plano=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},true);
-        c.rotaVersao=2;
+        var plano=DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},3);
+        c.rotaVersao=3;
         c.rotas=plano.map(function(r){return r?[r.original,r.curva,r.antes,r.custo]:null;});
         c.formasRotas=plano.map(function(r){return r?r.forma:null;});
       }
@@ -398,7 +398,7 @@
       var comp=c.compactacao===true?DM.compactarAgua(c.S,c.pos,c.setas,Array.isArray(c.aguasAbertas)?c.aguasAbertas:[]):null;
       var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:escala,escFonte:escFonte,ox:0,oy:0},rotas:legivel,compactacao:comp});
       var inferidas=0,sugeridas=0,ajustes=0,diagnostico=[];
-      var refinar=c.rotaVersao===2,formas=[],plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},refinar):null;
+      var refinar=c.rotaVersao===3?3:c.rotaVersao===2,formas=[],plano=legivel?DM.planejarSetas(geo,c.setas,function(s,enc){return ModuloMecanismo.prototype._pontos(s,enc);},refinar):null;
       c.setas.forEach(function(s,i){
         var enc=refinar?DM.encaixesDaSeta(s,geo.encaixes,true):geo.encaixes;
         if(!refinar&&s.de.at&&Number.isInteger(s.parEscolhido)){

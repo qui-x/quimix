@@ -450,7 +450,7 @@ class ModuloMecanismo {
     escFonte=escFonte||this._escalaFonteRotas();
     var comp=this._compactacao(S,pos,setas,abertas),chave=JSON.stringify([S,pos,escala,escFonte,comp,setas.map(function(s){return [s.n,s.de,s.para,s.k,s.parEscolhido];})]);
     if(this._cacheRotas&&this._cacheRotas.chave===chave)return this._cacheRotas.plano;
-    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);},true);
+    var geo=DM.geometriaSetas(S,pos,escala,comp,escFonte),plano=DM.planejarSetas(geo,setas,function(s,enc){return self._pontos(s,enc);},3);
     this._cacheRotas={chave:chave,plano:plano};return plano;
   }
   /* ══ A CENA ═══════════════════════════════════════════════════ */

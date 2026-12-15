@@ -372,6 +372,8 @@ const {execFileSync}=require('node:child_process');
          const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
          verificarEixo(topo.S,topo.pos,'etapa-'+etapa);
          if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6||JSON.stringify(r.forma)!==JSON.stringify(formas[i])))throw Error('Bancada não usa o plano comum');
+         if(plano.some(r=>!r||!Number.isFinite(r.arqueamento)||r.forma[0]+r.forma[1]>.920001))throw Error('Geometria Bézier inválida');
+         console.log('bezier-v3',nome,modelo,etapa,JSON.stringify(plano.map((r,i)=>({forma:r.forma,arco:r.arqueamento,ponta:r.colPonta,custo:r.custo,saida:r.saida,chegada:r.chegada,separacao:plano.slice(0,i).reduce((s,p)=>s+DM.separacaoSetas(r,p),0)}))));
          if(m._geo.esc>m._geo.escFonte+1e-7||m._geo.esc<m._geo.escFonte*.88-1e-7)throw Error('Densidade da bancada inválida');
          const fonteCapturada=m._geo.escFonte,escCapturada=m._geo.esc;
          const posAntes=JSON.stringify(topo.pos);m.atualizar();
@@ -380,7 +382,7 @@ const {execFileSync}=require('node:child_process');
          if(m.anim){verifica(m.anim.depois,m.anim.posB,etapa);verificarEixo(m.anim.depois,m.anim.posB,'resultado-'+etapa);}
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
-         if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6)||escolha.rotaVersao!==2||JSON.stringify(escolha.formasRotas)!==JSON.stringify(formas))throw Error('Relatório não registrou as curvas da bancada');
+         if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6)||escolha.rotaVersao!==3||JSON.stringify(escolha.formasRotas)!==JSON.stringify(formas))throw Error('Relatório não registrou as curvas da bancada');
          if(escolha.escalaFonte!==fonteCapturada||escolha.escalaRotas!==escCapturada)throw Error('Tipografia do relatório divergiu da bancada');
          const comp=DM.compactarAgua(escolha.S,escolha.pos,escolha.setas,escolha.aguasAbertas);
          if(!escolha.compactacao||comp.grupos.length!==m._geo.gruposCompactos.length)throw Error('Compactação divergente da bancada');

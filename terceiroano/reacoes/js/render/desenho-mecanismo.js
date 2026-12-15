@@ -938,6 +938,155 @@
     if(!melhor)return Object.assign(base,{forma:padrao});
     melhor.antes=base.antes;return melhor;
   };
+  /* Roteamento v3. O sinal do gesto e seus encaixes são invariantes.
+     Candidatos têm tangentes independentes (avanço e afastamento),
+     com progressão monotônica sobre a corda para não gerar laços.
+     A colisão histórica de cada candidato não pode superar a original.
+     A pontuação nova considera folga, ponta, arqueamento e suavidade. */
+  DM.candidatosBezier=function(q,original,obst,dir){
+    var base=DM.rotaSeta(DM,q,original,obst),L=Math.hypot(q.x1-q.x0,q.y1-q.y0)||1,
+        dx=(q.x1-q.x0)/L,dy=(q.y1-q.y0)/L,sg=original<0?-1:1,
+        mag=Math.abs(original),lim=Math.max(mag,Math.min(110,.85*L+16)),todos=[],vistos={};
+    var origem={x:q.x0,y:q.y0},destino={x:q.x1,y:q.y1};
+    var obs=obst.map(function(o){return {o:o,r0:Math.hypot(o.x-q.x0,o.y-q.y0),r1:Math.hypot(o.x-q.x1,o.y-q.y1)};});
+    function ang(ax,ay,bx,by){
+      var n=Math.hypot(ax,ay)*Math.hypot(bx,by);
+      return n?1-Math.max(-1,Math.min(1,(ax*bx+ay*by)/n)):0;
+    }
+    function avalia(curva,forma){
+      if(!Number.isFinite(curva)||Math.sign(curva)!==sg||forma[0]<.10||forma[1]<.10||forma[0]+forma[1]>.92||forma[2]<.12||forma[3]<.12)return;
+      var chave=[curva].concat(forma).map(function(x){return x.toFixed(5);}).join('|');
+      if(vistos[chave])return;vistos[chave]=true;
+      var c=DM.controles(q.x0,q.y0,q.x1,q.y1,curva,forma),pts=[],col=0,folga=0,len=0,arqueamento=0,virada=0;
+      // Limite convexo da Bézier: obstáculos exteriores não a atingem.
+      var minX=Math.min.apply(null,c.map(function(p){return p.x;}))-24,maxX=Math.max.apply(null,c.map(function(p){return p.x;}))+24,
+          minY=Math.min.apply(null,c.map(function(p){return p.y;}))-24,maxY=Math.max.apply(null,c.map(function(p){return p.y;}))+24;
+      var perto=obs.filter(function(z){var o=z.o;return o.x+o.rx>=minX&&o.x-o.rx<=maxX&&o.y+o.ry>=minY&&o.y-o.ry<=maxY;});
+      function contato(p,z){
+        return (z.r0<12&&Math.hypot(p.x-q.x0,p.y-q.y0)<14)||(z.r1<12&&Math.hypot(p.x-q.x1,p.y-q.y1)<14);
+      }
+      for(var i=0;i<=40;i++){
+        var p=bez(c,i/40);pts.push(p);
+        if(i)len+=Math.hypot(p.x-pts[i-1].x,p.y-pts[i-1].y);
+        arqueamento=Math.max(arqueamento,Math.abs((p.x-q.x0)*(-dy)+(p.y-q.y0)*dx));
+        if(i>=2){var A=pts[i-2],B=pts[i-1];virada+=ang(B.x-A.x,B.y-A.y,p.x-B.x,p.y-B.y);}
+        if(!i||i===40)continue;
+        for(var j=0;j<perto.length;j++){
+          var z=perto[j],o=z.o;if(contato(p,z))continue;
+          var xx=p.x-o.x,yy=p.y-o.y;
+          if(Math.abs(xx)>o.rx+5||Math.abs(yy)>o.ry+5){
+            // Ainda computar exatamente a métrica anterior para elipses grandes.
+            if(Math.abs(xx)>o.rx*1.15||Math.abs(yy)>o.ry*1.15)continue;
+          }
+          var e=Math.hypot(xx/o.rx,yy/o.ry);
+          if(e<1.15)col+=o.peso*(1.15-e);
+          var margem=Math.hypot(xx/(o.rx+3),yy/(o.ry+3));
+          if(margem<1.05)folga+=o.peso*Math.pow(1.05-margem,2);
+        }
+      }
+      if(col>base.antes+1e-6)return;
+      var t0={x:c[1].x-c[0].x,y:c[1].y-c[0].y},t1={x:c[3].x-c[2].x,y:c[3].y-c[2].y};
+      var saida=dir&&dir.saida?ang(t0.x,t0.y,dir.saida.x,dir.saida.y):0,
+          chegada=dir&&dir.chegada?ang(t1.x,t1.y,dir.chegada.x,dir.chegada.y):0;
+      // Mesma ponta do desenho; avaliar as duas bordas, inclusive a zona
+      // próxima do destino onde o eixo da curva sozinho não acusa colisão.
+      var theta=Math.atan2(t1.y,t1.x),tam=Math.max(8,Math.min(13,L*.25)),ponta=[];
+      [theta+Math.PI-.42,theta+Math.PI+.42].forEach(function(an){
+        var b={x:q.x1+tam*Math.cos(an),y:q.y1+tam*Math.sin(an)};
+        for(var j=1;j<=4;j++)ponta.push({x:q.x1+(b.x-q.x1)*j/4,y:q.y1+(b.y-q.y1)*j/4});
+      });
+      var colPonta=0;
+      ponta.forEach(function(p){perto.forEach(function(z){
+        var o=z.o;
+        // Permitir só o encaixe terminal, não a asa sobre outro símbolo.
+        if(z.r1<6||z.r0<6&&L<18)return;
+        var e=Math.hypot((p.x-o.x)/(o.rx+1),(p.y-o.y)/(o.ry+1));
+        if(e<1)colPonta+=o.peso*(1-e);
+      });});
+      var minArco=Math.min(14,Math.max(4,.15*L)),maxArco=Math.max(minArco+3,.58*L);
+      if(dir&&dir.ruptura)minArco=Math.min(14,Math.max(6,.24*L));
+      var arco=0.16*Math.pow(Math.max(0,minArco-arqueamento),2)+.025*Math.pow(Math.max(0,arqueamento-maxArco),2);
+      var score=col*6+folga*1.8+colPonta*2.6+saida*3+chegada*4+arco+.035*Math.max(0,len-L)+virada*1.4+.006*Math.abs(curva-original);
+      todos.push({curva:curva,forma:forma.slice(),pontos:pts,ponta:ponta,custo:col,antes:base.antes,score:score,comprimento:len,arqueamento:arqueamento,saida:saida,chegada:chegada,colPonta:colPonta,folga:folga});
+    }
+    var padrao=[.22,.22,1,1];
+    avalia(original,padrao);avalia(base.curva,padrao);
+    var mags=[Math.abs(base.curva),mag,Math.max(8,.22*L),Math.max(8,.40*L),Math.max(8,.65*Math.abs(base.curva)),Math.min(lim,Math.max(10,1.25*Math.abs(base.curva)))];
+    mags.forEach(function(mm){
+      if(mm>lim||mm<8)return;
+      // Cada tangente pode avançar e afastar-se independentemente.
+      [[.14,.18],[.38,.14],[.14,.38],[.32,.32],[.22,.22]].forEach(function(t){
+        [[.3,1],[1,.3],[.6,.6],[.6,1.25],[1.25,.6],[1,1],[1.35,1.35]].forEach(function(h){
+          avalia(sg*mm,[t[0],t[1],h[0],h[1]]);
+        });
+      });
+    });
+    // Refinamento local dos melhores controles sem sair do lado escolhido.
+    for(var passo=0;passo<2;passo++){
+      todos.sort(function(a,b){return a.score-b.score;});
+      todos.slice(0,3).forEach(function(r){
+        r.forma.forEach(function(_,k){
+          var delta=k<2?(passo?.045:.09):(passo?.12:.24);
+          [-1,1].forEach(function(s){var f=r.forma.slice();f[k]+=s*delta;if(f[k]<=1.8)avalia(r.curva,f);});
+        });
+        [-1,1].forEach(function(s){var mm=Math.abs(r.curva)*(1+s*(passo?.10:.20));if(mm>=8&&mm<=lim)avalia(sg*mm,r.forma);});
+      });
+    }
+    todos.sort(function(a,b){return a.score-b.score;});
+    // Manter alternativas geometricamente distintas, não apenas variações
+    // numéricas quase idênticas, para que o plano coletivo possa separá-las.
+    var pool=[];
+    todos.forEach(function(r){
+      if(pool.length>=12)return;
+      if(pool.every(function(b){
+        return [10,20,30].some(function(i){return Math.hypot(r.pontos[i].x-b.pontos[i].x,r.pontos[i].y-b.pontos[i].y)>3;});
+      }))pool.push(r);
+    });
+    if(!pool.length)pool.push(Object.assign(base,{forma:padrao,score:base.custo*6,ponta:[],arqueamento:Math.abs(base.curva),colPonta:0}));
+    return pool;
+  };
+  /* Distância entre trajetórias inteiras, incluindo a ponta. As zonas de
+     um encaixe compartilhado são excluídas apenas junto daquele encaixe. */
+  DM.separacaoSetas=function(a,b){
+    if(!a||!b)return 0;
+    var comuns=[];
+    [a.pontos[0],a.pontos[40]].forEach(function(p){
+      [b.pontos[0],b.pontos[40]].forEach(function(q){if(Math.hypot(p.x-q.x,p.y-q.y)<3)comuns.push(p);});
+    });
+    function junto(p){return comuns.some(function(q){return Math.hypot(p.x-q.x,p.y-q.y)<11;});}
+    function lado(a,b){
+      var pts=a.pontos.filter(function(_,i){return i%2===0;}).concat(a.ponta||[]),c=0;
+      pts.forEach(function(p){
+        if(junto(p))return;
+        var d=Infinity;
+        for(var j=0;j<40;j+=2)d=Math.min(d,distSegmento(p,b.pontos[j],b.pontos[j+2]));
+        (b.ponta||[]).forEach(function(q){d=Math.min(d,Math.hypot(p.x-q.x,p.y-q.y));});
+        if(d<10)c+=Math.pow((10-d)/10,2);
+      });
+      return c;
+    }
+    return lado(a,b)+lado(b,a);
+  };
+  DM.escolherPlanoBezier=function(pools){
+    var plano=pools.map(function(p){return p&&p[0];});
+    function custo(p){
+      var s=0;p.forEach(function(r,i){if(!r)return;s+=r.score;for(var j=0;j<i;j++)s+=14*DM.separacaoSetas(r,p[j]);});return s;
+    }
+    var antes=custo(plano),melhor=antes;
+    // Busca por coordenadas em ambas as ordens: não congelar a primeira seta
+    // e obrigar todas as outras a aceitarem seu corredor.
+    for(var rodada=0;rodada<3;rodada++){
+      var mudou=false;
+      for(var j=0;j<pools.length;j++){
+        var i=rodada%2?pools.length-1-j:j;if(!pools[i])continue;
+        var atual=plano[i],escolha=atual;
+        pools[i].forEach(function(r){plano[i]=r;var c=custo(plano);if(c<melhor-1e-7){melhor=c;escolha=r;}});
+        plano[i]=escolha;if(escolha!==atual)mudou=true;
+      }
+      if(!mudou&&rodada>0)break;
+    }
+    return {plano:plano,antes:antes,depois:melhor};
+  };
   /* O desenho da bancada e o SVG usam a mesma geometria e o mesmo plano.
      Não há pixels capturados, e as setas químicas não são modificadas. */
   DM.encaixesDaSeta=function(s,enc,refinar){
@@ -970,9 +1119,10 @@
   };
   DM.planejarSetas=function(geo,setas,resolver,refinar){
     var obst=(geo.obstaculos||[]).slice();
-    return setas.map(function(s){
+    var coletivo=refinar===3,pools=[];
+    var plano=setas.map(function(s){
       var enc=DM.encaixesDaSeta(s,geo.encaixes,refinar),q=resolver(s,enc);
-      if(!q||q.ok===false)return null;
+      if(!q||q.ok===false){pools.push(null);return null;}
       var L=Math.hypot(q.x1-q.x0,q.y1-q.y0),k=s.k;
       if(k==null)k=.32*DM.ladoLivre(geo.encaixes.atomos,q.x0,q.y0,q.x1,q.y1,.32*L);
       var original=(k>=0?1:-1)*Math.max(18,Math.abs(k)*L);
@@ -985,11 +1135,22 @@
         if(fonte)dir.saida={x:q.x0-fonte.x,y:q.y0-fonte.y};
         if(alvo)dir.chegada={x:alvo.x-q.x1,y:alvo.y-q.y1};
       }
+      if(coletivo){
+        dir.ruptura=!!(s.de.lig&&s.para.at&&s.de.lig.indexOf(s.para.at)>=0);
+        var pool=DM.candidatosBezier(q,original,perto,dir);
+        pool.forEach(function(r){r.original=original;r.q=q;});
+        pools.push(pool);return pool[0];
+      }
       var r=refinar?DM.refinarRotaSeta(q,original,perto,dir):DM.rotaSeta(DM,q,original,perto);
       r.original=original;r.q=q;
       r.pontos.slice(3,-3).forEach(function(p){obst.push({x:p.x,y:p.y,rx:4,ry:4,peso:refinar?3.5:1.2});});
       return r;
     });
+    if(coletivo){
+      var escolha=DM.escolherPlanoBezier(pools);
+      return escolha.plano;
+    }
+    return plano;
   };
   /* o lado mais livre: dos dois lados possíveis, o que passa mais longe dos átomos (a curva não atravessa a molécula) */
   DM.ladoLivre = function (atomos, x0, y0, x1, y1, mag) {
