@@ -76,7 +76,8 @@ test('SIRO: relatório completo e impressão escapam texto da reação', () => {
   const rel = QRel.ativo('SIRO', null, false);
   for (const modo of ['completo', 'impressao']) {
     const html = QRel.html(rel, modo);
-    assert.match(html, /Tentativas e resultados/);
+    if(modo==='completo')assert.match(html,/Tentativas e resultados/);
+    else assert.doesNotMatch(html,/Tentativas e resultados/);
     assert.match(html, /Registro passo a passo/);
     assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
     assert.doesNotMatch(html, /<img src=x/);
@@ -149,4 +150,25 @@ test('SIRO: iniciar outro experimento exige confirmação e não mistura registr
   assert.notEqual(QRel.ativo('SIRO').id,anterior.id);
   assert.equal(QRel.obter(anterior.id),null);
   assert.equal(QRel.ativo('SIRO').registros.length,0);
+});
+
+test('SIRO: seção opcional não deixa lacuna na numeração impressa',()=>{
+  const {QRel,sessionStorage}=carregar();
+  QRel.registrar('SIRO','tentativa',{n:1,moduloId:'ad',modulo:'Adição',reacao:'A'});
+  QRel.registrar('SIRO','recusa',{tent:1,motivo:'Recusa específica'});
+  QRel.registrar('SIRO','resultado',{tent:1,produto:'Produto final'});
+  const r=QRel.ativo('SIRO');
+  for(const modo of ['impressao','mao']){
+    sessionStorage.removeItem('siro_rel_recusas_'+r.id);
+    const sem=QRel.html(r,modo);
+    assert.doesNotMatch(sem,/Tentativas e resultados|Recusa específica/);
+    assert.match(sem,/<h3>3\. Adição — Registro passo a passo<\/h3>/);
+    assert.match(sem,/Produto final/);
+    sessionStorage.setItem('siro_rel_recusas_'+r.id,'1');
+    const com=QRel.html(r,modo);
+    assert.match(com,/<h3>3\. Tentativas e resultados<\/h3>/);
+    assert.match(com,/<h3>4\. Adição — Registro passo a passo<\/h3>/);
+    assert.match(com,/Recusa específica/);
+    assert.match(com,/Produto final/);
+  }
 });
