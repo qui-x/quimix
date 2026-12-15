@@ -85,6 +85,48 @@ test('SIRO: relatório completo e impressão escapam texto da reação', () => {
 
 // Pontos da auditoria estática; serão reproduzidos e corrigidos antes da homologação.
 test.todo('SIRO: trocar, importar ou criar relatório durante uma tentativa não deixa registros órfãos');
-test.todo('SIRO: voltar de um produto estável atualiza o resultado vigente sem apagar o histórico');
+test('SIRO: voltar de produto estável preserva histórico e invalida resultado', () => {
+  const {QRel, RelatorioSIRO} = carregar();
+  const reg = (tipo,dados) => QRel.registrar('SIRO',tipo,dados);
+  reg('tentativa',{n:1,modulo:'Adição'});
+  reg('passo',{tent:1,n:1,estavel:true});
+  reg('resultado',{tent:1,produto:'A'});
+  reg('voltar',{tent:1,n:0});
+  const t = RelatorioSIRO.agrupar(QRel.ativo('SIRO').registros)[0];
+  assert.equal(t.resultado,null);
+  assert.equal(t.passos.length,1);
+  assert.equal(t.vigentes.length,0);
+});
 test.todo('SIRO: números de tentativa e demais campos importados são validados e escapados');
 test.todo('SIRO: conferir em navegador real PDF, impressão em branco, mobile e fluxo de setas');
+
+test('SIRO: recusas são opcionais na visualização e impressão', () => {
+  const {QRel,sessionStorage} = carregar();
+  QRel.registrar('SIRO','tentativa',{n:1,moduloId:'ad',modulo:'Adição',reacao:'A'});
+  QRel.registrar('SIRO','recusa',{tent:1,motivo:'Recusa específica'});
+  const r=QRel.ativo('SIRO');
+  for (const modo of ['completo','impressao','mao']) {
+    assert.doesNotMatch(QRel.html(r,modo),/Recusa específica/);
+  }
+  sessionStorage.setItem('siro_rel_recusas_'+r.id,'1');
+  for (const modo of ['completo','impressao','mao']) {
+    assert.match(QRel.html(r,modo),/Recusa específica/);
+  }
+});
+
+test('SIRO: instantâneo guarda os átomos exatos, ligação, lado e curvatura da seta', () => {
+  const {RelatorioSIRO}=carregar();
+  const S={at:{a1:{el:'C',nb:0,hImp:2,mol:0},a2:{el:'C',nb:0,hImp:2,mol:0},b1:{el:'Br',nb:6,hImp:0,mol:1}},lig:{'a1|a2':4},nmol:2};
+  const pos={a1:{x:0,y:0},a2:{x:1,y:0},b1:{x:2,y:1}};
+  const setas=[{n:2,de:{lig:['a1','a2'],lado:'a2'},para:{at:'b1'},k:-0.35}];
+  const c=RelatorioSIRO.cena(S,pos,setas);
+  assert.equal(RelatorioSIRO.valida(c),true);
+  S.lig['a1|a2']=2; pos.a2.x=50; setas[0].para.at='a1';
+  assert.equal(c.S.lig['a1|a2'],4);
+  assert.equal(c.pos.a2.x,1);
+  assert.equal(c.setas[0].para.at,'b1');
+  assert.equal(c.setas[0].de.lado,'a2');
+  assert.equal(c.setas[0].k,-0.35);
+  c.setas[0].para.at='inexistente';
+  assert.equal(RelatorioSIRO.valida(c),false);
+});
