@@ -165,6 +165,25 @@ async function quickAudit(page,profile,mode){
  await closeMobileDrawer(page);
  return {mobileVisible:true,control:key,before,after,expandedHeight:h1,collapsedHeight:h2,settings:true,persistence:true};
 }
+async function transformAudit(page,profile){
+ const checks=[];
+ for(const [tipo,ref,variable,dependent] of [['isotermica','t','v','Pressão calculada'],['isobarica','p','t','Volume calculado'],['isocorica','v','t','Pressão calculada']]){
+  const btn=page.locator('#body-transf-tipo .seg-btn[data-value="'+tipo+'"]');await btn.scrollIntoViewIfNeeded();if(profile==='mobile')await btn.tap();else await btn.click();
+  const fixed=page.locator('#tr-reference #tr-'+ref),active=page.locator('#tr-variable #tr-'+variable);
+  if(!await fixed.isVisible()||!await active.isVisible())throw Error('Grandezas incompatíveis: '+tipo);
+  if(await page.locator('#tr-variable .tr-control:not([hidden])').count()!==1||await page.locator('#tr-reference .tr-control:not([hidden])').count()!==1)throw Error('Controles duplicados: '+tipo);
+  if(profile==='mobile'&&await page.locator('#quick-list [data-quick-key="tr-'+variable+'"]').count()!==1)throw Error('Atalho não acompanha transformação: '+tipo);
+  const results=page.locator('#result-grid .data-row');const before=await results.allTextContents();if(!before[0].includes(dependent))throw Error('Resultado incorreto: '+tipo);
+  await active.scrollIntoViewIfNeeded();const val=Number(await active.inputValue());const max=Number(await active.getAttribute('max'));const key=val<max?'ArrowRight':'ArrowLeft';await active.press(key);
+  const after=await results.allTextContents();if(before[0]===after[0]||before[1]!==after[1])throw Error('Relação experimental não preservada: '+tipo);
+  await active.press(key==='ArrowRight'?'ArrowLeft':'ArrowRight');
+  await page.locator('#hdr-transf-tipo').scrollIntoViewIfNeeded();
+  await shot(page,'mecanicas','SIGAS',profile,'transform-'+tipo+'-sidebar',{mode:'transform',tipo,reference:ref,variable,dependent,before,after});
+  checks.push({tipo,reference:ref,variable,dependent,before,after});
+ }
+ const btn=page.locator('#body-transf-tipo .seg-btn[data-value="isotermica"]');await btn.scrollIntoViewIfNeeded();if(profile==='mobile')await btn.tap();else await btn.click();
+ return checks;
+}
 async function metrics(page){
  return page.evaluate(()=>({
   title:document.title,viewport:[innerWidth,innerHeight],
@@ -290,6 +309,7 @@ async function saveVideo(page,video,start,sim,profile,label,valid){
      await shot(page,sim.expected===0?'construcao':'referencia',sim.id,name,'00-inicial',{dismissed,route:sim.route});
      for(let i=0;i<modes.length;i++){
       const mode=modes[i], label=String(i+1).padStart(2,'0')+'-'+slug(mode.key);
+      if(process.env.AUDIT_MODE&&mode.key!==process.env.AUDIT_MODE)continue;
       const startedAt=Date.now();
       const modePage=videoEnabled?await context.newPage():page;
       const video=videoEnabled?modePage.video():null;
@@ -311,7 +331,9 @@ async function saveVideo(page,video,start,sim,profile,label,valid){
        const opened=name==='mobile'?await drawer(modePage,'right',true):await openRail(modePage,'right');
        if(opened||await visible(modePage.locator('#sidebar-right')))await shot(modePage,'mecanicas',sim.id,name,label+'-controles',{mode:mode.key,label:mode.label});
        if(videoEnabled){
+        const transformChecks=sim.id==='SIGAS'&&mode.key==='transform'?await transformAudit(modePage,name):null;
         trial=await sample(modePage,name,sim.id,mode.key);
+        if(transformChecks)trial.transformChecks=transformChecks;
         if(!trial.actions.some(a=>a.status==='executed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',error:'Nenhuma ação da amostra executada; requer análise manual'});
         for(const act of trial.actions.filter(a=>a.status==='failed'))failures.push({simulator:sim.id,profile:name,state:label+'-interacao',control:act.control,error:act.error});
         await shot(modePage,'mecanicas',sim.id,name,label+'-apos-interacao',{mode:mode.key,trial});
