@@ -42,6 +42,9 @@ jobs:
           node --check tests/auditoria-visual.cjs
           node --check segundoano/gases/js/ui/representacao-molecular.js
           node --check segundoano/gases/js/ui/bancada.js
+          node --check segundoano/gases/js/ui/controles-rapidos.js
+          node --check segundoano/gases/js/init/app.js
+          node -e "const fs=require('fs'),p=require('path');function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(/\.(js|html|css)$/.test(f)&&/[\p{Extended_Pictographic}\uFE0F]/u.test(fs.readFileSync(f,'utf8')))throw Error('Emoji encontrado: '+f)}}walk('segundoano/gases');console.log('SIGAS sem emojis nos arquivos JS, HTML e CSS')"
           node --check segundoano/gases/js/simulation/mecanica.js
           node -e "const fs=require('fs'),vm=require('vm'),c={window:{},SIGAS:{}}; vm.createContext(c); for(const p of ['js/data/dadosgases.js','js/ui/representacao-molecular.js'])vm.runInContext(fs.readFileSync('segundoano/gases/'+p,'utf8'),c); const ids=c.window.SIM_DATA.GASES.map(g=>g.id),g=c.SIGAS.GasVisual.geometry;if(ids.some(id=>!g[id])||ids.length!==19)throw Error('Biblioteca incompleta');console.log('Geometrias:',ids.length)"
       - name: Capturar bancadas e gravar interacoes
