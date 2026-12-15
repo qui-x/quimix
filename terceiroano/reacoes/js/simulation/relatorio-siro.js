@@ -61,7 +61,7 @@
     try {
       if (!S || !pos) return null;
       return JSON.parse(JSON.stringify({S:S,pos:pos,setas:(setas||[]).map(function(s){
-        return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada,sugerida:!!s.sugerida};
+        return {n:s.n,de:s.de,para:s.para,k:s.k,completada:!!s.completada,sugerida:!!s.sugerida,parEscolhido:s.parEscolhido};
       })}));
     } catch(e) { return null; }
   }
@@ -164,7 +164,13 @@
     antes: function () { return this.setas.length; },
     apos: function (r, args, antes) {
       if (!r || this.setas.length <= antes) return;
-      var n = garantir(this), s = this.setas[this.setas.length - 1];
+      var n=garantir(this),s=this.setas[this.setas.length-1];
+      // O átomo pode ter vários pares isolados: conservar o encaixe efetivamente escolhido.
+      if(s.de.at&&this._geo&&this._geo.encaixes&&args[0]){
+        var f=args[0].viaCarga||args[0],pares=this._geo.encaixes.pares.filter(function(p){return p.at===s.de.at;});
+        var i=pares.findIndex(function(p){return p===f||(p.x===f.x&&p.y===f.y&&!!p.radical===!!f.radical);});
+        if(i>=0)s.parEscolhido=i;
+      }
       reg('seta', { tent:n, desc:this._descSeta(s), farpa:s.n===1, escolha:cenaAtual(this,this.setas) });
     }
   });
@@ -212,7 +218,7 @@
     permitir:function(args){
       var pre=this.cfg.pref+'-',a=String(args[0]||'');
       if(a.indexOf(pre)!==0)return true;a=a.slice(pre.length);
-      if(a==='recomecar'||(a.indexOf('cat:')===0&&a.slice(4)!==this.cat))return autorizar(this,true);
+      if(a==='recomecar'||a.indexOf('cat:')===0)return autorizar(this,true);
       if(a==='literatura'&&this.mod&&this.mod.passos&&this.mod.passos.length)return autorizar(this,false);
       return true;
     },
@@ -310,7 +316,7 @@
     if(!ids.every(function(id){var a=c.S.at[id],p=c.pos[id];return /^[A-Za-z0-9_]{1,40}$/.test(id)&&! /^(constructor|prototype|__proto__)$/.test(id)&&a&&/^(H|C|N|O|F|Cl|Br|I|S|P|B)$/.test(a.el)&&inteiro(a.nb,0,24)&&inteiro(a.hImp,0,8)&&p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<10000&&Math.abs(p.y)<10000;}))return false;
     if(!ligs.every(function(k){var p=k.split('|');return p.length===2&&p.every(tem)&&inteiro(c.S.lig[k],0,8);}))return false;
     function extremo(x){return x&&(tem(x.at)||(Array.isArray(x.lig)&&x.lig.length===2&&x.lig.every(tem)));}
-    return c.setas.every(function(s){return s&&(s.n===1||s.n===2)&&extremo(s.de)&&extremo(s.para)&&(s.k==null||Number.isFinite(s.k)&&Math.abs(s.k)<=2);});
+    return c.setas.every(function(s){return s&&(s.n===1||s.n===2)&&extremo(s.de)&&extremo(s.para)&&(s.k==null||Number.isFinite(s.k)&&Math.abs(s.k)<=2)&&(s.parEscolhido==null||inteiro(s.parEscolhido,0,24));});
   }
   /* Contexto vetorial: o mesmo desenhista químico do SIRO, sem capturar pixels.
      O enquadramento inclui TODOS os traços, rótulos, cargas, pares e pontas.
@@ -370,7 +376,12 @@
       var geo=DM.desenhar(ctx,c.S,c.pos,{x:0,y:0,w:1,h:1},P,{transform:{esc:64,ox:0,oy:0}});
       var inferidas=0,sugeridas=0;
       c.setas.forEach(function(s){
-        var q=ModuloMecanismo.prototype._pontos(s,geo.encaixes);if(!q||q.ok===false)throw Error('seta sem encaixe');
+        var enc=geo.encaixes;
+        if(s.de.at&&Number.isInteger(s.parEscolhido)){
+          var pares=enc.pares.filter(function(p){return p.at===s.de.at;});
+          if(pares[s.parEscolhido])enc=Object.assign({},enc,{pares:enc.pares.filter(function(p){return p.at!==s.de.at;}).concat(pares[s.parEscolhido])});
+        }
+        var q=ModuloMecanismo.prototype._pontos(s,enc);if(!q||q.ok===false)throw Error('seta sem encaixe');
         var L=Math.hypot(q.x1-q.x0,q.y1-q.y0);
         // Não substituir o sentido do gesto pelo lado livre quando k já foi registrado.
         var k=s.k;
