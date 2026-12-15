@@ -379,11 +379,43 @@
       if(d<.66)c+=3*Math.pow(.66-d,2);
     });return c;
   }
+  /* Convenção editorial da adição: o esqueleto de carbonos é a referência
+     à esquerda, independente da carga ou do tamanho dos grupos incorporados.
+     Apenas componentes livres mudam de lugar; nenhum átomo é espelhado. */
+  DM.referenciaAdicao=function(S,pos){
+    var org=M().organico(S)||[],ids=org.filter(function(id){return pos[id]&&S.at[id].el==='C';});
+    if(!ids.length)return null;
+    var xs=ids.map(function(id){return pos[id].x;}),ys=ids.map(function(id){return pos[id].y;});
+    var min=Math.min.apply(null,xs),max=Math.max.apply(null,xs);
+    return {x:(min+max)/2,y:(Math.min.apply(null,ys)+Math.max.apply(null,ys))/2,direita:max,ids:ids};
+  };
+  function centroComponenteAdicao(S,c,obter){
+    var pes=c.filter(function(id){return S.at[id].el!=='H';});
+    if(!pes.length)pes=c;
+    return pes.reduce(function(x,id){return x+obter(id).x/pes.length;},0);
+  }
+  /* O semiplano direito começa após o centro do esqueleto. Uma preferência
+     suave pela borda direita evita que uma espécie fique sobre o substrato;
+     a folga dos átomos e a aproximação anti continuam a decidir a diagonal. */
+  function custoLadoAdicao(ref,x,centro){
+    if(!ref)return 0;
+    return 90*Math.pow(Math.max(0,ref.x+.25-x),2)+90*Math.pow(Math.max(0,ref.x+.45-centro),2)+.9*Math.pow(Math.max(0,ref.direita+.35-centro),2);
+  }
+  DM.ladosAdicao=function(S,pos){
+    var Mc=M(),ref=DM.referenciaAdicao(S,pos),org=Mc.organico(S)||[];
+    if(!ref)return null;
+    return {centroCarbonico:ref.x,bordaCarbonica:ref.direita,componentes:Mc.componentes(S).filter(function(c){return c.every(function(id){return pos[id];})&&!c.some(function(id){return org.indexOf(id)>=0;});}).map(function(c){
+      var x=centroComponenteAdicao(S,c,function(id){return pos[id];});
+      return {ids:c.slice(),centro:x,delta:x-ref.x,direita:x>ref.x+.2};
+    })};
+  };
   DM.organizarAdicao=function(S,pos,aspecto){
-    var Mc=M(),reg=DM.regiaoAdicao(S,pos),org=Mc.organico(S)||[],out={};
+    var Mc=M(),reg=DM.regiaoAdicao(S,pos),org=Mc.organico(S)||[],out={},ref=DM.referenciaAdicao(S,pos);
     Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
     var comps=Mc.componentes(S).filter(function(c){return c.every(function(id){return out[id];})&&!c.some(function(id){return org.indexOf(id)>=0;});});
-    if(!reg||!comps.length)return {pos:out,comparacoes:[]};
+    if(!ref||!comps.length)return {pos:out,comparacoes:[]};
+    // Também manter catalisador e espécies espectadoras à direita no produto.
+    if(!reg)reg={x:ref.direita,y:ref.y,tipo:'produto'};
     aspecto=Math.max(.55,Math.min(2.2,aspecto||1.45));
     function ancora(c){
       // O H de um HX ou de um doador positivo pode ficar voltado à região
@@ -408,7 +440,9 @@
           fixos.forEach(function(q){var d=Math.hypot(p.x-q.x,p.y-q.y);if(d<1.05)custo+=24*Math.pow(1.05-d,2);});
           reservas.forEach(function(r){var d=distSegmento(p,reg,r);if(d<.68)custo+=8*Math.pow(.68-d,2);});
         });
-        custo+=custoCorredor(reg,alvo,fixos)*3;
+        var centro=centroComponenteAdicao(S,c,function(k){return transforma(out[k],alvo,ang);});
+        custo+=custoLadoAdicao(ref,alvo.x,centro);
+        if(reg.tipo!=='produto')custo+=custoCorredor(reg,alvo,fixos)*3;
         // A aproximação anti ao halônio é uma disposição geométrica,
         // sem decidir o carbono atacado.
         if(reg.tipo==='ponte'&&idx===0){
@@ -427,39 +461,44 @@
         });
         var todos=fixos.concat(pts),xs=todos.map(function(p){return p.x;}),ys=todos.map(function(p){return p.y;});
         var w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
-        custo+=.22*Math.max(w/aspecto,h)+.12*dist+.025*Math.hypot(alvo.x-orig.x,alvo.y-orig.y);
-        return {alvo:alvo,ang:ang,pts:pts,custo:custo};
+        custo+=.22*Math.max(w/aspecto,h)+.42*dist+.025*Math.hypot(alvo.x-orig.x,alvo.y-orig.y);
+        return {alvo:alvo,ang:ang,pts:pts,custo:custo,centro:centro,direita:alvo.x>=ref.x+.25&&centro>=ref.x+.45};
       }
       var inicial=avalia(orig,0),melhor=inicial,baseAng=Number.isFinite(reg.normal)?reg.normal:0;
       // Candidatos em torno da região inteira. Sem espelhamento nem troca
       // de átomos. Para as espécies secundárias, reservar espaço adicional.
-      var raios=idx===0?[2.0,2.5,3.0,3.6,4.2]:[2.7,3.3,4.0,4.8,5.6];
+      var raios=idx===0?[1.65,2.0,2.4,2.9,3.5,4.2]:[1.95,2.4,2.9,3.5,4.2,5.2];
+      // Para cadeias longas, também explorar a faixa à direita da âncora.
+      var alcance=Math.max(0,ref.direita-reg.x);if(alcance>2)raios.push(alcance+1.5,alcance+2.3);
       raios.forEach(function(r){
         for(var i=0;i<12;i++){
           var a=baseAng+i*Math.PI/6,alvo={x:reg.x+r*Math.cos(a),y:reg.y+r*Math.sin(a)};
+          // Não procurar candidatos automáticos do lado esquerdo.
+          if(alvo.x<ref.x+.25)continue;
           for(var j=0;j<(c.length>1?6:1);j++){
             var t=avalia(alvo,j*Math.PI/3);
-            if(t.custo<melhor.custo-1e-6)melhor=t;
+            if(t.direita&&t.custo<melhor.custo-1e-6)melhor=t;
           }
         }
       });
       c.forEach(function(k){out[k]=transforma(out[k],melhor.alvo,melhor.ang);});
       fixos=fixos.concat(melhor.pts);reservas.push(melhor.alvo);
-      comparacoes.push({ids:c.slice(),antes:inicial.custo,depois:melhor.custo});
+      comparacoes.push({ids:c.slice(),antes:inicial.custo,depois:melhor.custo,deltaDireita:melhor.centro-ref.x,direita:melhor.direita,distancia:Math.hypot(melhor.alvo.x-reg.x,melhor.alvo.y-reg.y)});
     });
     return {pos:out,comparacoes:comparacoes};
   };
   /* Ponto de aproximação de um íon já selecionado pela física. A escolha
      química continua a mesma; consideramos todos os átomos e H do entorno. */
   DM.contatoAdicao=function(S,pos,ion,carregado,alvo,ocupados,anterior){
-    var reg=DM.regiaoAdicao(S,pos),pa=pos[alvo],pc=pos[carregado];
+    var reg=DM.regiaoAdicao(S,pos),pa=pos[alvo],pc=pos[carregado],ref=DM.referenciaAdicao(S,pos);
     if(!reg||!pa||!pc)return anterior;
     var ids=Object.keys(pos).filter(function(id){return ion.ids.indexOf(id)<0;});
     var obst=DM.pontosOcupadosAdicao(S,pos,ids),loc=DM.pontosOcupadosAdicao(S,pos,ion.ids);
     var centro=reg.tipo==='ponte'&&reg.ponte===alvo?reg:pa,anti=centro===reg;
     function custo(q){
       var d=Math.hypot(q.x-pa.x,q.y-pa.y);if(d>3.05)return Infinity;
-      var score=custoCorredor(centro,q,obst)*3+.12*Math.hypot(q.x-pc.x,q.y-pc.y);
+      var xcomp=centroComponenteAdicao(S,ion.ids,function(id){return {x:q.x+pos[id].x-pc.x};});
+      var score=custoCorredor(centro,q,obst)*3+.18*d+.12*Math.hypot(q.x-pc.x,q.y-pc.y)+custoLadoAdicao(ref,q.x,xcomp);
       loc.forEach(function(p){
         var x=q.x+p.x-pc.x,y=q.y+p.y-pc.y;
         obst.concat(ocupados||[]).forEach(function(o){var r=Math.hypot(x-o.x,y-o.y);if(r<1.15)score+=25*Math.pow(1.15-r,2);});
@@ -469,7 +508,9 @@
     }
     var best={q:anterior,c:custo(anterior)},base=anti?reg.normal:Math.atan2(pc.y-pa.y,pc.x-pa.x);
     [1.65,1.95,2.25].forEach(function(r){
-      for(var i=0;i<24;i++){var a=base+i*Math.PI/12,q={x:centro.x+r*Math.cos(a),y:centro.y+r*Math.sin(a)},c=custo(q);
+      for(var i=0;i<24;i++){var a=base+i*Math.PI/12,q={x:centro.x+r*Math.cos(a),y:centro.y+r*Math.sin(a)};
+        if(ref&&q.x<ref.x+.25)continue;
+        var c=custo(q);
         if(c<best.c-1e-6)best={q:q,c:c};}
     });
     return best.q;

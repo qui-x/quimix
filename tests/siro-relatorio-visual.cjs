@@ -280,13 +280,18 @@ const {execFileSync}=require('node:child_process');
            if(Math.abs(d(r.pos)-d(pos))>1e-7)throw Error('Espécie deformada');
          }
          if(r.comparacoes.some(x=>x.depois>x.antes+1e-7))throw Error('Disposição piorou custo local');
-         layout.push({etapa:antes,comparacoes:r.comparacoes});
+         const lados=DM.ladosAdicao(S,r.pos);
+         if(lados&&lados.componentes.some(c=>!c.direita))throw Error('Componente automático à esquerda: '+antes+' '+JSON.stringify(lados));
+         layout.push({etapa:antes,comparacoes:r.comparacoes,lados});
        }
        const orientacoes=[];
        function verificarEixo(S,pos,rotulo){
          const eixo=DM.eixoCadeia(S,pos),caixa=DM.caixaOrganica(S,pos);
          if(eixo&&Math.abs(pos[eixo.a].y-pos[eixo.b].y)>1e-7)throw Error('Eixo da cadeia não horizontal: '+rotulo);
-         orientacoes.push({etapa:rotulo,eixo:eixo?{a:eixo.a,b:eixo.b,ang:eixo.ang}:null,caixa});
+         const lados=DM.ladosAdicao(S,pos);
+         // A posição original antes da organização pode ter reagente de outro lado.
+         if(rotulo!=='inicial-horizontal'&&lados&&lados.componentes.some(c=>!c.direita))throw Error('Bancada/resultado: reagente à esquerda '+rotulo+' '+JSON.stringify(lados));
+         orientacoes.push({etapa:rotulo,eixo:eixo?{a:eixo.a,b:eixo.b,ang:eixo.ang}:null,caixa,lados});
        }
        const basePos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false);
        const novoPos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false,{eixoHorizontal:true});
@@ -315,11 +320,20 @@ const {execFileSync}=require('node:child_process');
            if(!mod.inicio)return {id:r.id,ignorado:true};
            const antes=DM.posicoesIniciais(mod.inicio,r.substrato,false),depois=DM.posicoesIniciais(mod.inicio,r.substrato,false,{eixoHorizontal:true}),e=DM.eixoCadeia(mod.inicio,depois);
            if(e&&Math.abs(depois[e.a].y-depois[e.b].y)>1e-7)throw Error('Biblioteca: eixo inclinado '+r.id);
-           return {id:r.id,eixo:!!e,antes:DM.caixaOrganica(mod.inicio,antes),depois:DM.caixaOrganica(mod.inicio,depois)};
+           const organizado=DM.organizarAdicao(mod.inicio,depois,nome==='mobile'?.65:1.45).pos,lados=DM.ladosAdicao(mod.inicio,organizado);
+           if(lados&&lados.componentes.some(c=>!c.direita))throw Error('Biblioteca: reagente à esquerda '+r.id);
+           return {id:r.id,eixo:!!e,antes:DM.caixaOrganica(mod.inicio,antes),depois:DM.caixaOrganica(mod.inicio,depois),lados};
          });
          console.log('eixos-biblioteca',JSON.stringify(biblioteca));
          orientacoes.push({biblioteca});
        }
+       // Captura da composição completa, com reagentes visíveis e escala
+       // idêntica à utilizada no teste de mecanismo, antes das setas.
+       const cv0=document.createElement('canvas');cv0.width=W;cv0.height=H;
+       const cx0=cv0.getContext('2d'),p0=Q3.Desenho.paleta();
+       cx0.fillStyle=p0.fundo;cx0.fillRect(0,0,W,H);m.desenhar(cx0,W,H);
+       verificarEixo(m.hist[0].S,m.hist[0].pos,'bancada-inicial');
+       bancadas.push({etapa:'composicao-inicial',png:cv0.toDataURL('image/png').split(',')[1]});
        let etapa=0;
        if(modelo==='hidratacao'){
          const S=m.hist[0].S,pos=m.hist[0].pos,aguas=DM.aguasLivres(S),antes=JSON.stringify([S,pos]);

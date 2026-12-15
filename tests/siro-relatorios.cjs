@@ -295,3 +295,24 @@ test('SIRO: densidade reduz até 12% com centro e tipografia preservados',()=>{
     if(q.esc<e-1e-7)assert.ok(.7*q.esc>=1.24*Math.max(13,Math.min(22,e*.3))+7-1e-7);
   }
 });
+
+test('SIRO: convenção orgânico à esquerda vale para reagentes, íons e espectadores finais',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const S={at:{a:{el:'C'},b:{el:'C'},h:{el:'H'},x:{el:'Br'},o:{el:'O'}},lig:{'a|b':4,'h|x':2}};
+  const pos={a:{x:0,y:0},b:{x:1,y:0},h:{x:-2,y:0},x:{x:-3,y:0},o:{x:-2,y:2}};
+  const mock={organico:()=>['a','b'],duplaCC:S=>S.lig['a|b']===4?{a:'a',b:'b'}:null,componentes:()=>[['a','b'],['h','x'],['o']],carga:()=>0,vizinhos:()=>[]};
+  Q3.Mecanismo=mock;DM.hImplicitos=()=>({});
+  const original=JSON.stringify([S,pos]),r=DM.organizarAdicao(S,pos,.65);
+  assert.equal(JSON.stringify([S,pos]),original);
+  assert.ok(DM.ladosAdicao(S,r.pos).componentes.every(c=>c.direita));
+  assert.equal(JSON.stringify(r.pos.a),JSON.stringify(pos.a));
+  assert.equal(JSON.stringify(r.pos.b),JSON.stringify(pos.b));
+  assert.ok(Math.abs(Math.hypot(r.pos.h.x-r.pos.x.x,r.pos.h.y-r.pos.x.y)-1)<1e-8);
+  const produto={at:S.at,lig:{'a|b':2,'h|x':2}};
+  const fim=DM.organizarAdicao(produto,pos,1.45);
+  assert.ok(DM.ladosAdicao(produto,fim.pos).componentes.every(c=>c.direita));
+  mock.carga=(s,id)=>id==='b'?1:id==='o'?-1:0;
+  const contato=DM.contatoAdicao(produto,pos,{ids:['o']},'o','b',[],{x:-.5,y:0});
+  assert.ok(contato.x>.5);
+  assert.ok(Math.hypot(contato.x-pos.b.x,contato.y-pos.b.y)<=3.05);
+});
