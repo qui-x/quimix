@@ -23,8 +23,9 @@
      - O relatório só guarda o que o aluno FEZ. Escolher uma reação na
        lista, sozinho, não cria tentativa; a primeira seta, o aplicar, a
        consulta à literatura (etc.) é que abrem a tentativa.
-     - TENTATIVA = um recomeço do experimento: reação escolhida, ou
-       "Recomeçar", ou mudança de catalisador/ar (que reiniciam a cena).
+     - UM EXPERIMENTO por relatório ativo. Antes de substituir um registro,
+       pedir confirmação; cancelar preserva o relatório e impede a ação.
+     - Navegar entre módulos sem experimentar não apaga o relatório.
    ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -72,10 +73,26 @@
     var r=QRel.ativo(SIM,BASE,false);
     return !!(r&&self.__relAberta&&r.id===self.__relId);
   }
+  /* Guardar antes de executar a ação, nunca depois de misturar os dados.
+     Um relatório importado/reaberto não é associado automaticamente a uma
+     nova instância do experimento: o aluno decide se quer substituí-lo. */
+  function autorizar(self,reinicio){
+    var r=QRel.ativo(SIM,BASE,false);
+    if(!r)return true;
+    if(!reinicio&&relAtual(self))return true;
+    var temDados=r.registros.length>0||Object.keys(r.autoral||{}).some(function(k){return !!r.autoral[k];})||
+      Object.keys(r.identificacao||{}).some(function(k){return k!=='data'&&!!r.identificacao[k];});
+    if(!temDados)return true;
+    if(typeof window.confirm!=='function'||!window.confirm('Já existe um relatório de experimento. Deseja apagar o relatório atual e iniciar um novo? Se quiser guardá-lo, cancele e baixe o arquivo JSON antes.'))return false;
+    QRel.remover(r.id);QRel.novo(SIM,BASE);
+    self.__relAberta=false;
+    return true;
+  }
   /* abre a tentativa na PRIMEIRA ação do aluno desde o último recomeço */
   function garantir(self) {
     if (relAtual(self)) return self.__relTent;
     var rel=QRel.ativo(SIM,BASE,true);
+    if(rel.registros.some(function(r){return r.tipo==='tentativa';}))throw Error('Novo experimento não autorizado');
     self.__relAberta = true; self.__relId=rel.id;
     var n = nTent() + 1; self.__relTent = n;       // o nº fica na instância: cada módulo sabe qual é a SUA tentativa
     reg('tentativa', {
@@ -108,6 +125,9 @@
     if (typeof original !== 'function') return;
     Classe.prototype[nome] = function () {
       var args = arguments, pre = null;
+      if(depois.permitir){
+        try{if(!depois.permitir.call(this,args))return false;}catch(e){return false;}
+      }
       try { pre = depois.antes ? depois.antes.call(this, args) : null; } catch (e) { pre = null; }
       var r = original.apply(this, args);
       try { if (depois.apos) depois.apos.call(this, r, args, pre); } catch (e) { /* ok */ }
@@ -130,11 +150,17 @@
       reg('resultado', resultadoDe(this, this.mod.produto, { semSetas:true, estrutura:cena(this.mod.produto,this.pos[0],[]), explica:this.mod.explica }));
     }
   }
-  envolver(ModuloMecanismo, 'carregar', { apos: aoCarregar });
-  if (typeof ModuloCombustao !== 'undefined') envolver(ModuloCombustao, 'carregar', { apos: aoCarregar });
+  function permitirCarga(args){
+    if(this.__auto)return true;
+    var existe=this._todas().some(function(r){return r.id===args[0];});
+    return !existe||autorizar(this,true);
+  }
+  envolver(ModuloMecanismo,'carregar',{permitir:permitirCarga,apos:aoCarregar});
+  if(typeof ModuloCombustao!=='undefined')envolver(ModuloCombustao,'carregar',{permitir:permitirCarga,apos:aoCarregar});
 
   /* seta desenhada (por arrasto ou por toque) */
   envolver(ModuloMecanismo, '_acrescentar', {
+    permitir:function(args){return (args[0].at&&args[1].at&&args[0].at===args[1].at)||autorizar(this,false);},
     antes: function () { return this.setas.length; },
     apos: function (r, args, antes) {
       if (!r || this.setas.length <= antes) return;
@@ -145,6 +171,7 @@
 
   /* aplicar as setas: passo aceito OU recusado pela química (com o motivo) */
   envolver(ModuloMecanismo, 'aplicar', {
+    permitir:function(){return this.estado!=='lab'||this.lit||this.anim||!this.setas.length||autorizar(this,false);},
     antes: function () {
       var self = this, podia = this.estado === 'lab' && !this.lit && !this.anim && this.setas.length > 0;
       var usadas = podia ? this.setas.map(function (s) { return self._descSeta(s); }) : [];
@@ -182,6 +209,13 @@
 
   /* as ações do painel: literatura, catalisador, desfazer, limpar, voltar, recomeçar */
   envolver(ModuloMecanismo, 'acao', {
+    permitir:function(args){
+      var pre=this.cfg.pref+'-',a=String(args[0]||'');
+      if(a.indexOf(pre)!==0)return true;a=a.slice(pre.length);
+      if(a==='recomecar'||(a.indexOf('cat:')===0&&a.slice(4)!==this.cat))return autorizar(this,true);
+      if(a==='literatura'&&this.mod&&this.mod.passos&&this.mod.passos.length)return autorizar(this,false);
+      return true;
+    },
     apos: function (r, args) {
       if (!r) return;
       var nome = String(args[0] || ''), pre = this.cfg.pref + '-', a = nome.indexOf(pre) === 0 ? nome.slice(pre.length) : '';
@@ -200,6 +234,10 @@
   });
   if (typeof ModuloCombustao !== 'undefined') {
     envolver(ModuloCombustao, 'acao', {
+      permitir:function(args){
+        var pre=this.cfg.pref+'-ar:',a=String(args[0]||'');
+        return a.indexOf(pre)!==0||(a.slice(pre.length)==='pouco'?'pouco':'suficiente')===this.ar||autorizar(this,true);
+      },
       apos: function (r, args) {
         if (!r) return;
         var nome = String(args[0] || ''), pre = this.cfg.pref + '-';
@@ -208,6 +246,20 @@
       }
     });
   }
+
+  if(typeof ModuloCombustao!=='undefined')envolver(ModuloCombustao,'acender',{
+    permitir:function(){return this.estado!=='lab'||this.lit||this.anim||this._chamaAcesa()||autorizar(this,false);},
+    apos:function(r){if(r&&!relAtual(this))garantir(this);}
+  });
+  envolver(ModuloMecanismo,'_soltarIon',{
+    permitir:function(){return autorizar(this,false);},
+    antes:function(){return this.setas.length;},
+    apos:function(r,args,antes){
+      if(this.setas.length<=antes)return;
+      var n=garantir(this),s=this.setas[this.setas.length-1];
+      reg('seta',{tent:n,desc:this._descSeta(s),farpa:s.n===1,escolha:cenaAtual(this,this.setas)});
+    }
+  });
 
   /* ═══ B) MOSTRAR ═════════════════════════════════════════════ */
 
@@ -339,7 +391,7 @@
   function resumo(tents,esc,rel,modo){
     if(!tents.length)return '<p class="qrel-vazio">Nenhuma tentativa registrada. Use um módulo para iniciar.</p>';
     var fim=tents.filter(function(t){return t.resultado;});
-    var h='<p>'+tents.length+' experimento(s) · '+fim.length+' com resultado vigente.</p>';
+    var h=tents.length===1?'<p>Experimento: <strong>'+esc(tents[0].reacao)+'</strong> · '+(fim.length?'resultado registrado':'em andamento')+'.</p>':'<p>Relatório anterior: '+tents.length+' experimentos registrados. Novos relatórios contêm somente um experimento.</p>';
     if(modo==='completo')h+='<label><input type="checkbox" data-siro-recusas="'+esc(rel.id)+'"'+(incluirRecusas(rel.id)?' checked':'')+'> Incluir tentativas recusadas no relatório e na impressão</label>';
     return h;
   }
@@ -406,5 +458,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligarBotao); else ligarBotao();
 
   /* para os testes e para depuração */
-  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura };
+  window.RelatorioSIRO = { agrupar:agrupar, cena:cena, valida:valida, figura:figura, autorizar:autorizar };
 }());
