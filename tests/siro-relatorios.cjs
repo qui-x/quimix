@@ -130,3 +130,23 @@ test('SIRO: instantâneo guarda os átomos exatos, ligação, lado e curvatura d
   c.setas[0].para.at='inexistente';
   assert.equal(RelatorioSIRO.valida(c),false);
 });
+
+test('SIRO: iniciar outro experimento exige confirmação e não mistura registros', () => {
+  const ctx=carregar(), {QRel,RelatorioSIRO}=ctx;
+  QRel.registrar('SIRO','tentativa',{n:1,moduloId:'ad',reacao:'A'});
+  const anterior=QRel.ativo('SIRO');
+  const mesmo={__relAberta:true,__relId:anterior.id};
+  const outro={};
+  let avisos=0;
+  ctx.confirm=()=>{avisos++;return false;};
+  assert.equal(RelatorioSIRO.autorizar(mesmo,false),true);
+  assert.equal(avisos,0);
+  assert.equal(RelatorioSIRO.autorizar(outro,false),false);
+  assert.equal(QRel.ativo('SIRO').id,anterior.id);
+  assert.equal(QRel.obter(anterior.id).registros.length,1);
+  ctx.confirm=()=>{avisos++;return true;};
+  assert.equal(RelatorioSIRO.autorizar(outro,false),true);
+  assert.notEqual(QRel.ativo('SIRO').id,anterior.id);
+  assert.equal(QRel.obter(anterior.id),null);
+  assert.equal(QRel.ativo('SIRO').registros.length,0);
+});
