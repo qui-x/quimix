@@ -76,23 +76,35 @@ async function drawer(page,side,open){
  if(current!==open){await loc.first().click({timeout:3500});await page.waitForTimeout(350)}
  return true;
 }
+async function modePanelReady(head){
+ await head.page().waitForTimeout(450);
+ if(await head.getAttribute('aria-expanded')!=='true')throw Error('Cabeçalho do modo não expandiu');
+}
 async function activate(page,mode,profile){
  // Mobile usa a aba nativa quando existir. SITQ usa o menu esquerdo.
  let matches=(await discover(page)).filter(x=>x.key===mode.key);
  if(matches.some(x=>x.active))return;
  for(const m of matches.filter(x=>x.kind==='tab')){
   const b=page.locator(modesSelector).nth(m.index);
-  if(await visible(b)){await b.click({timeout:3500});return}
+  if(await visible(b)){await b.scrollIntoViewIfNeeded({timeout:3500});if(profile==='mobile')await b.tap({timeout:5000});else await b.click({timeout:5000});return}
  }
  if(profile==='mobile')await drawer(page,'left',true);else await openRail(page,'left');
  matches=(await discover(page)).filter(x=>x.key===mode.key);
  for(const m of matches.filter(x=>x.kind==='button')){
   const b=page.locator(modesSelector).nth(m.index);
-  if(!await visible(b)){
-   const head=b.locator('xpath=ancestor::section[1]').locator('.panel-header').first();
-   if(await visible(head)&&await head.getAttribute('aria-expanded')!=='true')await head.click({timeout:3500});
+  // Playwright isVisible() não detecta o recorte por max-height/overflow
+  // de um acordeão fechado. Abrir o cabeçalho mesmo se o botão tem geometria.
+  const head=b.locator('xpath=ancestor::section[1]').locator('.panel-header').first();
+  if(await visible(head)&&await head.getAttribute('aria-expanded')!=='true'){
+   await head.click({timeout:3500});
+   await modePanelReady(head);
   }
-  if(await visible(b)){await b.click({timeout:3500});return}
+  if(await visible(b)){
+   await b.scrollIntoViewIfNeeded({timeout:3500});
+   await b.click({trial:true,timeout:5000});
+   if(profile==='mobile')await b.tap({timeout:5000});else await b.click({timeout:5000});
+   return
+  }
  }
  throw Error('Controle de ativação inacessível: '+mode.key);
 }
