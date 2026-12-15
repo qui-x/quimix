@@ -8,7 +8,14 @@ permissions:
   contents: read
 jobs:
   screenshots:
-    runs-on: ubuntu-latest
+    name: Capturas (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      AUDIT_BROWSER: ${{ matrix.browser }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +25,7 @@ jobs:
       - name: Instalar navegador
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps ${{ matrix.browser }}
       - name: Capturar rotas e modos
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/quimix-server.log 2>&1 &
@@ -28,7 +35,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-prioridade-2ano-3ano
+          name: quimix-prioridade-2ano-3ano-${{ matrix.browser }}
           path: audit-quimix/prioridade/
           if-no-files-found: warn
           retention-days: 14
@@ -36,7 +43,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-regressao
+          name: quimix-regressao-${{ matrix.browser }}
           path: audit-quimix/regressao/
           if-no-files-found: warn
           retention-days: 14
@@ -44,7 +51,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quimix-manifesto
+          name: quimix-manifesto-${{ matrix.browser }}
           path: audit-quimix/manifest.json
           if-no-files-found: warn
           retention-days: 14
