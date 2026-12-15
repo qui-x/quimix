@@ -2054,39 +2054,16 @@ SIGAS.Mech = class Mech {
   }
   getResults() {
     if (this.mode === 'transform') {
-      const c = this._trCalc(),
-        t = this.tr.tipo,
-        zeroAbs = c.T <= 0;
-      return [{
-        l: 'Transformação',
-        v: this.D.TRANSFORMACOES[t].nome
-      }, {
-        l: 'Quantidade n',
-        v: `${SIGAS.fmt(c.n, 1)} mol`
-      }, {
-        l: 'Pressão P',
-        v: `${SIGAS.fmt(c.P, 2)} atm`,
-        cls: t === 'isobarica' ? '' : 'val-ok'
-      }, {
-        l: 'Volume V',
-        v: `${SIGAS.fmt(c.V, 1)} L`,
-        cls: t === 'isobarica' ? 'val-ok' : ''
-      }, {
-        l: 'Temperatura T',
-        v: `${SIGAS.fmt(c.T, 0)} K (${SIGAS.fmt(c.T - 273, 0)} °C)`
-      }, {
-        l: 'P·V',
-        v: `${SIGAS.fmt(c.P * c.V, 1)} atm·L`,
-        cls: t === 'isotermica' ? 'val-ok' : ''
-      }, {
-        l: 'V/T',
-        v: zeroAbs ? 'indefinido (T = 0)' : `${SIGAS.fmt(c.V / c.T, 4)} L/K`,
-        cls: t === 'isobarica' ? 'val-ok' : ''
-      }, {
-        l: 'P/T',
-        v: zeroAbs ? 'indefinido (T = 0)' : `${SIGAS.fmt(c.P / c.T, 4)} atm/K`,
-        cls: t === 'isocorica' ? 'val-ok' : ''
-      }];
+      const c = this._trCalc(), t = this.tr.tipo, fmt = SIGAS.fmt;
+      const dep = t === 'isobarica'
+        ? {l:'Volume calculado (V)',v:fmt(c.V,2)+' L',cls:'val-ok'}
+        : {l:'Pressão calculada (P)',v:fmt(c.P,2)+' atm',cls:'val-ok'};
+      const inv = t === 'isotermica'
+        ? {l:'P × V (constante)',v:fmt(c.P*c.V,3)+' atm·L'}
+        : t === 'isobarica'
+          ? {l:'V/T (constante)',v:c.T>0?fmt(c.V/c.T,4)+' L/K':'Indefinido a 0 K'}
+          : {l:'P/T (constante)',v:c.T>0?fmt(c.P/c.T,4)+' atm/K':'Indefinido a 0 K'};
+      return [dep,inv,{l:'Temperatura em Celsius',v:fmt(c.T-273.15,1)+' °C'}];
     }
     if (this.mode === 'clapeyron') {
       const C = this.cl,
