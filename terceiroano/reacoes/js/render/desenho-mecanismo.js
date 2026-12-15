@@ -37,9 +37,53 @@
      EMBAIXO do substrato, numa fileira — ver reagentesEmbaixo. alvo: o que o primeiro reagente ataca no substrato,
      pela literatura ({ at } ou { lig }); o substrato fica com ele virado para baixo, para os reagentes. reagente: o
      átomo do reagente que faz esse ataque (fica no alto do reagente). */
-  DM.posicoesIniciais = function (S, smilesSubstrato, embaixo) {
+  /* Eixo editorial da cadeia carbônica acíclica. O maior caminho em número
+     de ligações C–C define o eixo, não a caixa da tela nem o gabarito.
+     Empates: maior extensão geométrica, depois IDs ordenados.
+     Anéis mantêm a geometria convencional do layout original. */
+  DM.eixoCadeia=function(S,pos){
+    var Mc=M(),org=Mc.organico(S)||[],ids=org.filter(function(id){return pos[id]&&S.at[id].el==='C';}).sort();
+    if(ids.length<2)return null;
+    var viz={},arestas=0;
+    ids.forEach(function(id){viz[id]=Mc.vizinhos(S,id).filter(function(v){return ids.indexOf(v)>=0;}).sort();arestas+=viz[id].length;});
+    if(arestas/2>=ids.length)return null;
+    var melhor=null;
+    ids.forEach(function(a,i){
+      var dist={},fila=[a];dist[a]=0;
+      for(var j=0;j<fila.length;j++)viz[fila[j]].forEach(function(b){if(dist[b]==null){dist[b]=dist[fila[j]]+1;fila.push(b);}});
+      ids.slice(i+1).forEach(function(b){
+        if(!dist[b])return;
+        var dx=pos[b].x-pos[a].x,dy=pos[b].y-pos[a].y,L=Math.hypot(dx,dy);
+        if(L<1e-8)return;
+        if(!melhor||dist[b]>melhor.n||(dist[b]===melhor.n&&L>melhor.L+1e-8))melhor={a:a,b:b,n:dist[b],L:L,ang:Math.atan2(dy,dx)};
+      });
+    });
+    return melhor;
+  };
+  DM.horizontalizarCadeia=function(S,pos){
+    var eixo=DM.eixoCadeia(S,pos),out={};
+    Object.keys(pos).forEach(function(id){out[id]={x:pos[id].x,y:pos[id].y};});
+    if(!eixo)return out;
+    var org=M().organico(S).filter(function(id){return pos[id];}),cx=0,cy=0;
+    org.forEach(function(id){cx+=pos[id].x/org.length;cy+=pos[id].y/org.length;});
+    var c=Math.cos(eixo.ang),s=Math.sin(eixo.ang);
+    org.forEach(function(id){var x=pos[id].x-cx,y=pos[id].y-cy;out[id]={x:cx+x*c+y*s,y:cy-x*s+y*c};});
+    return out;
+  };
+  /* Medidas reais da caixa molecular, incluindo H implícitos desenhados.
+     Não conta os reagentes livres nem a faixa de fórmulas compactadas. */
+  DM.caixaOrganica=function(S,pos){
+    var ids=M().organico(S).filter(function(id){return pos[id];}),hi=DM.hImplicitos(S,pos),pts=[];
+    ids.forEach(function(id){pts.push(pos[id]);(hi[id]||[]).forEach(function(p){pts.push(p);});});
+    if(!pts.length)return null;
+    var xs=pts.map(function(p){return p.x;}),ys=pts.map(function(p){return p.y;});
+    var w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
+    return {largura:w,altura:h,proporcao:h>1e-8?w/h:null};
+  };
+  DM.posicoesIniciais = function (S, smilesSubstrato, embaixo, opcoes) {
     var pos = {}, Mc = M(), g = typeof smilesSubstrato === 'string' ? Q3.deSmiles(smilesSubstrato) : smilesSubstrato, lay = Q3.Geometria.layout(g), ids = g.pesados();
     ids.forEach(function (id, i) { pos['a' + (i + 1)] = { x: lay[id].x, y: lay[id].y }; });
+    if(opcoes&&opcoes.eixoHorizontal)pos=DM.horizontalizarCadeia(S,pos);
     // os H EXPLÍCITOS do substrato (os dos carbonos vizinhos, na eliminação): nos espaços livres em volta do carbono
     Object.keys(S.at).forEach(function (id) {
       if (!pos[id] || S.at[id].el === 'H') return;

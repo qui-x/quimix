@@ -262,3 +262,20 @@ test('SIRO: águas livres compactadas por identidade, sem esconder átomos usado
   assert.equal(DM.compactarAgua(S,pos,[],['o','p']).grupos.length,0);
   assert.equal(JSON.stringify([S,pos]),antes);
 });
+
+test('SIRO: cadeia vertical gira rigidamente antes do desenho dos H; anéis não são achatados',()=>{
+  const {Q3}=carregar(),DM=Q3.DesenhoMecanismo;
+  const S={at:{a1:{el:'C'},a2:{el:'C'},a3:{el:'C'},h:{el:'H'},r:{el:'Br'}},lig:{'a1|a2':2,'a2|a3':4,'a2|h':2}};
+  const pos={a1:{x:0,y:0},a2:{x:.4,y:1},a3:{x:0,y:2},h:{x:1.2,y:1},r:{x:8,y:8}};
+  Q3.Mecanismo={organico:()=>['a1','a2','a3','h'],vizinhos:(S,id)=>Object.keys(S.lig).map(k=>k.split('|')).filter(p=>p.includes(id)).map(p=>p.find(k=>k!==id))};
+  const antes=JSON.stringify([S,pos]),r=DM.horizontalizarCadeia(S,pos);
+  assert.equal(JSON.stringify([S,pos]),antes);
+  assert.ok(Math.abs(r.a1.y-r.a3.y)<1e-8);assert.ok(r.a3.x>r.a1.x);
+  assert.equal(JSON.stringify(r.r),JSON.stringify(pos.r));
+  const ids=['a1','a2','a3','h'];for(const a of ids)for(const b of ids)assert.ok(Math.abs(Math.hypot(pos[a].x-pos[b].x,pos[a].y-pos[b].y)-Math.hypot(r[a].x-r[b].x,r[a].y-r[b].y))<1e-8);
+  const area=p=>(p.a2.x-p.a1.x)*(p.a3.y-p.a1.y)-(p.a2.y-p.a1.y)*(p.a3.x-p.a1.x);
+  assert.ok(Math.abs(area(r)-area(pos))<1e-8);
+  const anel={at:S.at,lig:Object.assign({},S.lig,{'a1|a3':2})};
+  assert.equal(DM.eixoCadeia(anel,pos),null);
+  assert.equal(JSON.stringify(DM.horizontalizarCadeia(anel,pos)),JSON.stringify(pos));
+});

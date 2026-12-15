@@ -282,8 +282,40 @@ const {execFileSync}=require('node:child_process');
          if(r.comparacoes.some(x=>x.depois>x.antes+1e-7))throw Error('Disposição piorou custo local');
          layout.push({etapa:antes,comparacoes:r.comparacoes});
        }
+       const orientacoes=[];
+       function verificarEixo(S,pos,rotulo){
+         const eixo=DM.eixoCadeia(S,pos),caixa=DM.caixaOrganica(S,pos);
+         if(eixo&&Math.abs(pos[eixo.a].y-pos[eixo.b].y)>1e-7)throw Error('Eixo da cadeia não horizontal: '+rotulo);
+         orientacoes.push({etapa:rotulo,eixo:eixo?{a:eixo.a,b:eixo.b,ang:eixo.ang}:null,caixa});
+       }
        const basePos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false);
-       verifica(m.mod.inicio,basePos,'inicial');
+       const novoPos=DM.posicoesIniciais(m.mod.inicio,m.reacao.substrato,false,{eixoHorizontal:true});
+       orientacoes.push({etapa:'original',caixa:DM.caixaOrganica(m.mod.inicio,basePos),eixo:DM.eixoCadeia(m.mod.inicio,basePos)});
+       verificarEixo(m.mod.inicio,novoPos,'inicial-horizontal');
+       verifica(m.mod.inicio,novoPos,'inicial');
+       // Renderizar as duas orientações do MESMO substrato, com todos os H.
+       // Mesma escala, sem reagentes, sem compactação, sem alterar a bancada.
+       const idsOrg=M.organico(m.mod.inicio);
+       for(const [tag,src] of [['orientacao-original',basePos],['orientacao-horizontal',novoPos]]){
+         const pos=Object.fromEntries(idsOrg.map(id=>[id,src[id]])),cv=document.createElement('canvas');cv.width=W;cv.height=H;
+         const ctx=cv.getContext('2d'),P=Q3.Desenho.paleta();ctx.fillStyle=P.fundo;ctx.fillRect(0,0,W,H);
+         const area={x:20,y:20,w:W-40,h:H-40},tf=DM.transformar([pos],area,Math.min(84,(W-40)/7),null);
+         DM.desenhar(ctx,m.mod.inicio,pos,area,P,{transform:tf});
+         bancadas.push({etapa:tag,png:cv.toDataURL('image/png').split(',')[1]});
+       }
+       if(modelo==='hx'){
+         // Verifica a orientação em toda a biblioteca de adição, sem criar
+         // experimentos nem alterar o relatório corrente.
+         const biblioteca=m.cfg.biblioteca.map(r=>{
+           const mod=M.modelos[r.modelo](r.substrato,r.catalisadores?m.cat:r.reagente);
+           if(!mod.inicio)return {id:r.id,ignorado:true};
+           const antes=DM.posicoesIniciais(mod.inicio,r.substrato,false),depois=DM.posicoesIniciais(mod.inicio,r.substrato,false,{eixoHorizontal:true}),e=DM.eixoCadeia(mod.inicio,depois);
+           if(e&&Math.abs(depois[e.a].y-depois[e.b].y)>1e-7)throw Error('Biblioteca: eixo inclinado '+r.id);
+           return {id:r.id,eixo:!!e,antes:DM.caixaOrganica(mod.inicio,antes),depois:DM.caixaOrganica(mod.inicio,depois)};
+         });
+         console.log('eixos-biblioteca',JSON.stringify(biblioteca));
+         orientacoes.push({biblioteca});
+       }
        let etapa=0;
        if(modelo==='hidratacao'){
          const S=m.hist[0].S,pos=m.hist[0].pos,aguas=DM.aguasLivres(S),antes=JSON.stringify([S,pos]);
@@ -316,11 +348,12 @@ const {execFileSync}=require('node:child_process');
          try{m.desenhar(ctx,W,H);}finally{DM.seta=original;}
          bancadas.push({etapa,png:canvas.toDataURL('image/png').split(',')[1]});
          const topo=m.hist.at(-1),plano=m._planoSetas(topo.S,topo.pos,m.setas,m._escalaRotas());
+         verificarEixo(topo.S,topo.pos,'etapa-'+etapa);
          if(curvas.length!==plano.length||plano.some((r,i)=>Math.abs(r.curva-curvas[i])>1e-6))throw Error('Bancada não usa o plano comum');
          const posAntes=JSON.stringify(topo.pos);m.atualizar();
          if(JSON.stringify(topo.pos)!==posAntes)throw Error('Íon moveu com seta consolidada');
          if(!m.aplicar())throw Error('Passo recusado em '+reacao+': '+m.msg);
-         if(m.anim)verifica(m.anim.depois,m.anim.posB,etapa);
+         if(m.anim){verifica(m.anim.depois,m.anim.posB,etapa);verificarEixo(m.anim.depois,m.anim.posB,'resultado-'+etapa);}
          if(m.anim)m.acao(m.cfg.pref+'-pular');
          const r=QRel.ativo('SIRO',null,false),escolha=r.registros.filter(x=>x.tipo==='passo').at(-1).escolha;
          if(!escolha.rotas||escolha.rotas.some((r,i)=>Math.abs(r[1]-curvas[i])>1e-6))throw Error('Relatório não registrou as curvas da bancada');
@@ -333,11 +366,13 @@ const {execFileSync}=require('node:child_process');
        if(!d)throw Error('Atividade não disponível: '+reacao);
        QRel.autoral(r.id,'observacoes','TEXTO ORIGINAL DO ALUNO');
        QRel.abrir('SIRO');
-       return {id:r.id,tipos:d.tipos.map(x=>x.id),registros:JSON.stringify(r.registros),produto:r.registros.filter(x=>x.tipo==='resultado').at(-1).produto,modelo,layout,bancadas};
+       return {id:r.id,tipos:d.tipos.map(x=>x.id),registros:JSON.stringify(r.registros),produto:r.registros.filter(x=>x.tipo==='resultado').at(-1).produto,modelo,layout,bancadas,orientacoes};
      },{reacao,modelo,nome});
      for(const b of fixture.bancadas)fs.writeFileSync('siro-capturas/'+nome+'-bancada-'+modelo+'-etapa-'+b.etapa+'.png',Buffer.from(b.png,'base64'));
      fs.writeFileSync('siro-capturas/'+nome+'-disposicao-'+modelo+'.json',JSON.stringify(fixture.layout,null,2));
      console.log('disposicao-adicao',nome,JSON.stringify({modelo,layout:fixture.layout}));
+     fs.writeFileSync('siro-capturas/'+nome+'-orientacao-'+modelo+'.json',JSON.stringify(fixture.orientacoes,null,2));
+     console.log('orientacao-adicao',nome,JSON.stringify({modelo,orientacoes:fixture.orientacoes.filter(x=>!x.biblioteca)}));
      assert.ok(fixture.tipos.includes('texto')&&fixture.tipos.includes('produto'));
      assert.equal(fixture.tipos.includes('setas'),modelo!=='hidrogenacao');
      assert.ok(await page.locator('[data-qrel-preparar]').count());

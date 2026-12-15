@@ -97,7 +97,7 @@ class ModuloMecanismo {
     var DM=Q3.DesenhoMecanismo;
     if(this.cfg.pref==='ad'){
       // Não usar o alvo da literatura para orientar a bancada do aluno.
-      var p=DM.posicoesIniciais(this.mod.inicio,this.reacao.substrato,false);
+      var p=DM.posicoesIniciais(this.mod.inicio,this.reacao.substrato,false,{eixoHorizontal:true});
       return c[k]=this._organizarAdicao(this.mod.inicio,p,forma);
     }
     return c[k]=DM.posicoesIniciais(this.mod.inicio, this.reacao.substrato, forma ? Object.assign(this._alvoLit(), this._embaixo(forma)) : false);
