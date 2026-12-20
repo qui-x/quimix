@@ -7,6 +7,10 @@ const fs = require('node:fs');
   try {
     for (const width of [390, 1440]) {
       const page = await browser.newPage({viewport:{width,height:844},deviceScaleFactor:1});
+      await page.addInitScript(() => {
+        localStorage.setItem('quimix_coach_visto_sitp-boas-vindas-v3','1');
+        localStorage.setItem('quimix_coach_visto_sitp-modal-elemento-v3','1');
+      });
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.goto('http://127.0.0.1:8765/primeiroano/sitp/indexsitp.html', {waitUntil:'domcontentloaded'});
@@ -15,7 +19,6 @@ const fs = require('node:fs');
       for (const z of [1,21,118]) {
         await page.locator('.element[data-z="'+z+'"]').evaluate(el=>el.click());
         await page.locator('.modal-overlay.aberto').waitFor();
-        if(await page.locator('#coachPular').isVisible()) await page.locator('#coachPular').click();
         await page.waitForFunction(() => document.getElementById('modalLibrasPlay')?.getAttribute('aria-label')?.includes('de '));
         const labels=await page.locator('#modalSectionTabs .modal-tab').allTextContents();
         assert.equal(labels.at(-1).trim(),'Sinalização em Libras');
