@@ -87,6 +87,7 @@ function abrirModal(el,divEl){
   document.getElementById('modalCuriosidade').textContent=CURIOSIDADES[el.numero]||'—';
   document.getElementById("modalRaio").innerHTML=renderRaio(Z,el,ccHex);
   renderCardsPropriedade(Z, el);
+  atualizarLibrasElemento(el);
   // Bottom sheet mobile: monta a barra de abas (Estado físico,
   // Distribuição Eletrônica etc.) DEPOIS que todas as seções acima já
   // foram preenchidas — em telas largas isso não muda nada visualmente
@@ -102,6 +103,7 @@ function abrirModal(el,divEl){
 }
 
 function fecharModal(){
+  pararLibrasElemento();
   modalOverlay.classList.remove('aberto');
   modalOverlay.setAttribute('aria-hidden','true');
   document.querySelector('.modal-body').scrollTop = 0;
