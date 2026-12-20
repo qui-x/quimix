@@ -16,7 +16,8 @@ function atualizarLibrasElemento(el) {
   const arquivo = LIBRAS_CLIPES[el.numero];
   caixa.hidden = !arquivo;
   if (!arquivo) return;
-  status.textContent = 'Recorte em revisão: pode conter sinal-termo, datilologia ou ambos.';
+  status.textContent = '';
+  status.hidden = true;
   botao.hidden = false;
   botao.setAttribute('aria-label', 'Exibir vídeo em Libras de ' + el.nome);
   botao.onclick = () => {
@@ -29,6 +30,7 @@ function atualizarLibrasElemento(el) {
   video.onerror = () => {
     video.hidden = true;
     botao.hidden = false;
+    status.hidden = false;
     status.textContent = 'Vídeo indisponível no momento.';
   };
 }
