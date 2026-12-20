@@ -185,6 +185,13 @@
         <h4 id="raioTitle">Informações do Raio Atômico</h4>
         <div id="modalRaio"></div>
       </section>
+      <section class="info-card" id="modalLibras" aria-labelledby="librasTitle">
+        <h4 id="librasTitle">Sinalização em Libras</h4>
+        <p id="modalLibrasStatus" class="libras-nota" role="status"></p>
+        <button type="button" id="modalLibrasPlay">Exibir vídeo em Libras</button>
+        <video id="modalLibrasVideo" controls playsinline preload="none" hidden></video>
+        <p class="libras-nota">Fonte: projeto Tabela Periódica em Libras (UFSM). Recorte do acervo Raízes da Matéria.</p>
+      </section>
     </div>
   </div>
 </div>
@@ -273,8 +280,16 @@
 <!-- ═══ MODAL DO ELEMENTO ═══ -->
 <script src="js/modal/estado-modal.js"></script>
 <script src="js/modal/secoes-mobile.js"></script>
+<script src="js/modal/libras-elemento.js"></script>
 <script src="js/modal/abrir-fechar.js"></script>
 <script src="js/modal/navegacao.js"></script>
+
+<style>
+  #modalLibrasVideo { display: block; width: min(100%, 420px); max-height: 320px; margin: 12px 0; border-radius: 10px; background: #111; }
+  #modalLibrasVideo[hidden] { display: none; }
+  #modalLibrasPlay { padding: 10px 14px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+  .libras-nota { line-height: 1.5; font-size: .88rem; opacity: .85; }
+</style>
 
 <!-- ═══ TOUR GUIADO (COACHMARK) — boas-vindas + modal do elemento ═══ -->
 <script src="../../coachmark.js"></script>
