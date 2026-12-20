@@ -14,6 +14,8 @@ const fs = require('node:fs');
       assert.equal(await page.locator('.element[data-z]').evaluateAll(nodes => new Set(nodes.map(n => Number(n.dataset.z)).filter(z => z >= 1 && z <= 118)).size),118);
       for (const z of [1,21,118]) {
         await page.locator('.element[data-z="'+z+'"]').evaluate(el=>el.click());
+        await page.locator('.modal-overlay.aberto').waitFor();
+        if(await page.locator('#coachPular').isVisible()) await page.locator('#coachPular').click();
         await page.waitForFunction(() => document.getElementById('modalLibrasPlay')?.getAttribute('aria-label')?.includes('de '));
         const labels=await page.locator('#modalSectionTabs .modal-tab').allTextContents();
         assert.equal(labels.at(-1).trim(),'Sinalização em Libras');
