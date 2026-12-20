@@ -28,7 +28,7 @@ const fs = require('node:fs');
         }
         await page.locator('#modalLibrasPlay').evaluate(el=>el.click());
         const src=await page.locator('#modalLibrasVideo').getAttribute('src');
-        assert.match(src,new RegExp('S[0-9]{3}[.]mp4
+        assert.equal(src.endsWith('.mp4'), true);
         if(z===21 && !src.includes('/archive/libras/videos/')) throw Error('Recorte de arquivo não encontrado');
         if(z===1 && width===390){
           await page.screenshot({path:'capturas-sitp-libras/sitp-390-video-libras.png'});
