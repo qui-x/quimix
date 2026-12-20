@@ -25,6 +25,8 @@ const fs = require('node:fs');
           assert.equal(await page.locator('.modal-body .info-card').first().evaluate(el=>getComputedStyle(el).display),'none');
         }
         if(z===1){
+          await page.waitForTimeout(350);
+          if(width===1440) await page.locator('#modalLibras').scrollIntoViewIfNeeded();
           await page.screenshot({path:'capturas-sitp-libras/sitp-'+width+'-aba-libras.png'});
         }
         await page.locator('#modalLibrasPlay').evaluate(el=>el.click());
@@ -32,6 +34,7 @@ const fs = require('node:fs');
         assert.equal(src.endsWith('.mp4'), true);
         if(z===21 && !src.includes('/archive/libras/videos/')) throw Error('Recorte de arquivo não encontrado');
         if(z===1 && width===390){
+          await page.waitForTimeout(1200);
           await page.screenshot({path:'capturas-sitp-libras/sitp-390-video-libras.png'});
         }
         await page.evaluate(()=>fecharModal());
