@@ -41,16 +41,3 @@ const fs = require('node:fs');
     }
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});
-));
-        if(z===21 && !src.includes('/archive/libras/videos/')) throw Error('Recorte de arquivo não encontrado');
-        if(z===1 && width===390){
-          await page.screenshot({path:'capturas-sitp-libras/sitp-390-video-libras.png'});
-        }
-        await page.evaluate(()=>fecharModal());
-        assert.equal(await page.locator('#modalLibrasVideo').getAttribute('src'),null);
-      }
-      assert.deepEqual(errors,[]);
-      await page.close();
-    }
-  } finally { await browser.close(); }
-})().catch(e=>{console.error(e);process.exitCode=1});
