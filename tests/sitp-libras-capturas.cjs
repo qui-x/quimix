@@ -20,6 +20,7 @@ const fs = require('node:fs');
         assert.equal(await page.locator('.modal-body .info-card').last().getAttribute('id'),'modalLibras');
         if(width===390){
           await page.locator('#modalSectionTabs .modal-tab').last().evaluate(el=>el.click());
+          await page.waitForTimeout(700);
           assert.equal(await page.locator('#modalLibras').evaluate(el=>getComputedStyle(el).display),'block');
           assert.equal(await page.locator('.modal-body .info-card').first().evaluate(el=>getComputedStyle(el).display),'none');
         }
