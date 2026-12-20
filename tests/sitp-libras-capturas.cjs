@@ -11,7 +11,7 @@ const fs = require('node:fs');
       page.on('pageerror',e=>errors.push(e.message));
       await page.goto('http://127.0.0.1:8765/primeiroano/sitp/indexsitp.html', {waitUntil:'domcontentloaded'});
       await page.locator('.element[data-z="1"]').waitFor();
-      assert.equal(await page.locator('.element[data-z]').count(),118);
+      assert.equal(await page.locator('.element[data-z]').evaluateAll(nodes => new Set(nodes.map(n => Number(n.dataset.z)).filter(z => z >= 1 && z <= 118)).size),118);
       for (const z of [1,21,118]) {
         await page.locator('.element[data-z="'+z+'"]').evaluate(el=>el.click());
         await page.locator('#modalLibrasPlay').waitFor();
