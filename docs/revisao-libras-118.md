@@ -1,0 +1,7 @@
+# Revisão dos 118 recortes de Libras do SITP
+
+Inventário técnico em [revisao-libras-118.csv](revisao-libras-118.csv). A conferência de cinco quadros por recorte cobriu os 118 elementos (Z=1–118): 50 arquivos no acervo principal e 68 no arquivo de pesquisa do Raízes da Matéria. Os 118 MP4 têm faixa de vídeo e duração positiva (1,201–4,404 s). Os quadros servem para localizar e examinar os trechos; não comprovam significado, adequação regional ou validade linguística.
+
+O manifesto de origem registra `linguisticType: a_verificar` para todos os 118, e `archive/libras/revisao-118.json` registra `validated: false` para todos. Não existe, nesta revisão, uma lista homologada de sinal-termo versus datilologia. A pesquisa dos próprios autores da UFSM descreve a produção dos vídeos de tradução e o uso de alfabeto manual, mas não fornece uma classificação individual validada: https://www.editorarealize.com.br/editora/anais/enlicsul/2026/TRABALHO_COMPLETO_EV234_ID349_TB58_06042026190601.pdf
+
+Antes de rotular cada elemento como **sinal-termo válido em Libras brasileira** ou **datilologia**, um revisor fluente em Libras com conhecimento da terminologia de química deve assistir ao recorte completo, conferir o vídeo fonte e registrar ao menos: classificação (sinal-termo, datilologia, misto ou inadequado), trecho temporal, equivalência do elemento, variação regional se relevante, nome do revisor e data. Até essa etapa, o modal usa somente “Sinalização em Libras”, sem a frase especulativa sobre a modalidade do recorte.
